@@ -1,0 +1,213 @@
+"""Integration tests over both MCP transports (AC-002 … AC-005 / T-S0-071).
+
+One server object is exercised over the in-memory transport and over Streamable
+HTTP, so both paths share a single catalog, backend, audit stream and tracer.
+That is what proves Art. I — one governed surface — rather than two
+configurations that merely happen to agree.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import io
+import json
+import socket
+from collections.abc import AsyncIterator
+
+import httpx
+import uvicorn
+from mcp import ClientSession
+from mcp.client._memory import InMemoryTransport
+from mcp.client.streamable_http import streamable_http_client
+from mcp.shared._httpx_utils import create_mcp_http_client
+
+from luban_ci_mcp.config import Settings
+from luban_ci_mcp.contracts import OperationError, Target
+from luban_ci_mcp.operations import MockOperationBackend
+from luban_ci_mcp.server import WHOAMI_URI, build_server
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+@contextlib.asynccontextmanager
+async def _http_endpoint(server, *, path: str = "/mcp") -> AsyncIterator[str]:
+    """Serve ``server`` over Streamable HTTP on an ephemeral loopback port."""
+    app = server.streamable_http_app(streamable_http_path=path)
+    port = _free_port()
+    running = uvicorn.Server(
+        uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning")
+    )
+    task = asyncio.create_task(running.serve())
+    try:
+        for _ in range(400):
+            if running.started:
+                break
+            await asyncio.sleep(0.025)
+        else:  # pragma: no cover - startup failure
+            raise RuntimeError("streamable-http server did not start")
+        yield f"http://127.0.0.1:{port}{path}"
+    finally:
+        running.should_exit = True
+        with contextlib.suppress(asyncio.TimeoutError):
+            await asyncio.wait_for(task, timeout=10)
+
+
+@contextlib.asynccontextmanager
+async def _in_memory_session(server) -> AsyncIterator[ClientSession]:
+    async with InMemoryTransport(server) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            yield session
+
+
+@contextlib.asynccontextmanager
+async def _http_session(url: str) -> AsyncIterator[ClientSession]:
+    async with create_mcp_http_client() as http_client:
+        async with streamable_http_client(url, http_client=http_client) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                yield session
+
+
+async def _whoami(session: ClientSession) -> dict:
+    result = await session.read_resource(WHOAMI_URI)
+    return json.loads(result.contents[0].text)
+
+
+async def _get_operation(session: ClientSession, operation_id: str) -> dict:
+    result = await session.call_tool("get_operation", {"operation_id": operation_id})
+    return json.loads(result.content[0].text)
+
+
+def _events(stream: io.StringIO) -> list[dict]:
+    return [json.loads(line) for line in stream.getvalue().splitlines() if line]
+
+
+async def test_whoami_is_identical_over_both_transports(make_runtime, settings: Settings) -> None:
+    """AC-002 (identity resolves) and AC-003 (same context over both transports)."""
+    server = build_server(settings, runtime=make_runtime())
+
+    async with _in_memory_session(server) as session:
+        over_in_memory = await _whoami(session)
+
+    async with _http_endpoint(server) as url:
+        async with _http_session(url) as session:
+            over_http = await _whoami(session)
+
+    assert over_in_memory == over_http
+    assert over_in_memory["subject"] == "local-dev"
+    assert over_in_memory["kind"] == "service"
+    assert over_in_memory["tenant_grants"] == ["demo"]
+    assert over_in_memory["environments"] == ["snd"]
+    assert over_in_memory["clusters"] == ["snd"]
+
+
+async def test_get_operation_phase_transitions_are_observable(
+    make_runtime, settings: Settings, validate, schemas: dict[str, dict]
+) -> None:
+    """AC-004: get_operation returns a schema-valid Operation whose phase advances."""
+    backend = MockOperationBackend()
+    operation = await backend.submit(
+        tool="provision_app",
+        target=Target(project="demo", environment="snd", cluster="snd"),
+        steps=["prepare", "apply", "verify"],
+    )
+    server = build_server(settings, runtime=make_runtime(backend=backend))
+    schema = schemas["operation.schema.json"]
+
+    async with _http_endpoint(server) as url:
+        async with _in_memory_session(server) as session:
+            submitted = await _get_operation(session, operation.operation_id)
+        assert submitted["accepted"] is True
+        assert submitted["result"]["phase"] == "submitted"
+        validate(submitted["result"], schema)
+
+        backend.advance(operation.operation_id, "running", step_phase="running")
+        async with _http_session(url) as session:
+            running = await _get_operation(session, operation.operation_id)
+        assert running["result"]["phase"] == "running"
+
+        backend.advance(
+            operation.operation_id,
+            "partial",
+            step_phase="succeeded",
+            error=OperationError(code="verify-failed", message="1 of 3 steps failed"),
+            result={"created": 2},
+        )
+        async with _http_session(url) as session:
+            partial = await _get_operation(session, operation.operation_id)
+
+    assert partial["result"]["phase"] == "partial"
+    assert partial["result"]["error"]["code"] == "verify-failed"
+    assert partial["result"]["result"] == {"created": 2}
+    validate(partial["result"], schema)
+
+
+async def test_every_invocation_is_audited_and_traced_once(
+    make_runtime, settings: Settings, tracer_and_exporter
+) -> None:
+    """AC-005: exactly one audit event and one span per invocation, correlated."""
+    tracer, exporter = tracer_and_exporter
+    stream = io.StringIO()
+    backend = MockOperationBackend()
+    operation = await backend.submit(
+        tool="provision_app",
+        target=Target(project="demo", environment="snd", cluster="snd"),
+        steps=["prepare"],
+    )
+    runtime = make_runtime(backend=backend, stream=stream, tracer=tracer)
+    server = build_server(settings, runtime=runtime)
+
+    async with _in_memory_session(server) as session:
+        await _whoami(session)
+        await _get_operation(session, operation.operation_id)
+
+    async with _http_endpoint(server) as url:
+        async with _http_session(url) as session:
+            await _whoami(session)
+
+    events = _events(stream)
+    spans = exporter.get_finished_spans()
+
+    assert len(events) == 3
+    assert len(spans) == 3
+    assert {event["trace_id"] for event in events} == {
+        format(span.get_span_context().trace_id, "032x") for span in spans
+    }
+    assert sorted(event["tool"] for event in events) == ["get_operation", "whoami", "whoami"]
+    assert sorted(span.name for span in spans) == [
+        "mcp/get_operation",
+        "mcp/whoami",
+        "mcp/whoami",
+    ]
+    assert all(event["result_status"] == "succeeded" for event in events)
+
+
+async def test_unauthenticated_http_call_is_rejected() -> None:
+    """AC-002: with authentication enabled, a token-less call is rejected."""
+    auth_settings = Settings(
+        audit_sink="none",
+        oidc_issuer="https://idp.example/realms/snd",
+        oidc_jwks_url="https://idp.example/realms/snd/protocol/openid-connect/certs",
+        oidc_audience="luban-ci-mcp",
+    )
+    server = build_server(auth_settings)
+
+    async with _http_endpoint(server) as url:
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                url,
+                json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+                headers={
+                    "accept": "application/json, text/event-stream",
+                    "content-type": "application/json",
+                },
+            )
+
+    assert response.status_code == 401
+    assert "www-authenticate" in response.headers

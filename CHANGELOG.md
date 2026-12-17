@@ -1,0 +1,68 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## \[Unreleased]
+
+## \[0.1.0] - 2026-12-17
+
+Stage S0 (Foundations) — the first implementation of `luban-ci-mcp`, a governed
+MCP server that exposes Luban CI operations as a single capability surface for
+both human operators and autonomous AIOps agents.
+
+### Added
+
+- **Governed capability surface**: a single runtime that wraps every capability
+  with the same pipeline — identity resolution, policy decision, coarse
+  authorization, audit emission, and tracing — so humans and agents share one
+  surface and the same guardrails (Art. I).
+- **Capabilities (S0)**: the `luban://whoami` resource and the `get_operation`
+  tool, both backed by the operation abstraction.
+- **Identity & authorization**: Keycloak OIDC bearer-token validation against a
+  JWKS document (RS256; issuer, audience, and expiry checks), agent/service
+  principal resolution into `agent:<name>` identities, `on_behalf_of`
+  preservation, and a fail-closed coarse authorization gate for
+  tenant/environment/cluster scope.
+- **Operations abstraction**: an `OperationBackend` protocol with
+  `submit`/`poll`/`result`/`cancel` and the
+  `submitted`/`running`/`succeeded`/`failed`/`partial`/`cancelled` lifecycle;
+  S0 ships a mock backend.
+- **Transports**: stdio and streamable HTTP served from the same server object,
+  plus `/healthz` and `/readyz` probe routes.
+- **Local stdio bridge**: `luban-ci-mcp-server bridge` forwards stdio MCP
+  clients to a remote server using only the caller's bearer token and holds no
+  cluster credentials (AC-007).
+- **Policy seam**: a `PolicyDecisionProvider` interface with an allow-all stub,
+  so a real policy provider can be dropped in without touching any capability.
+- **Observability**: OpenTelemetry tracing and structured JSON-lines audit
+  events emitted once per invocation, recording an argument digest rather than
+  raw arguments.
+- **Machine-readable contracts**: JSON Schema (draft 2020-12) for the tool
+  catalog, tool invocation, identity context, operation, and audit event, with
+  Pydantic models mirroring them and contract tests guarding against drift.
+- **Deployment manifests**: a dedicated `luban-ci-mcp` namespace,
+  ServiceAccount, least-privilege Role, Deployment, Service, and ConfigMap.
+- **Packaging & tooling**: a `uv` + `hatchling` package exposing the
+  `luban-ci-mcp-server` entry point (`serve` and `bridge` subcommands), a
+  Makefile (`sync`/`lint`/`fmt`/`test`/`build`/`image`/`deploy`), and a minimal
+  Dockerfile.
+- **Spec-Driven Development set**: constitution, product spec, and the S0 stage
+  spec/plan/tasks under `docs/spec/`.
+- **Tests**: contract, unit, integration (over both transports), and deployment
+  (RBAC negative) suites.
+
+### Security
+
+- The deployed ServiceAccount is least-privilege: its Role grants only
+  `get`/`list`/`watch` on ConfigMaps, never any Argo Workflows mutation, and no
+  cluster-wide Role is created. Kubernetes and Argo RBAC remain the source of
+  truth for authorization (Art. II).
+
+### Docs
+
+- Added `docs/spec/constitution.md`, `docs/spec/product-spec.md`, and the S0
+  stage artifacts (`s0-foundations.spec.md`, `s0-foundations.plan.md`,
+  `s0-foundations.tasks.md`).

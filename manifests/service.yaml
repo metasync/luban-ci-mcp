@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: luban-ci-mcp-server
+  namespace: luban-ci-mcp
+  labels:
+    app.kubernetes.io/name: luban-ci-mcp
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: luban-ci-mcp
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

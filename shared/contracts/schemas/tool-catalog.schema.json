@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/tool-catalog.schema.json",
+  "title": "Luban CI MCP Tool Catalog",
+  "description": "The manifest of every capability luban-ci-mcp exposes. Single source of truth for tool metadata (risk tier, scoping, idempotency) consumed by the server, policy provider, and docs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["catalog_version", "tools"],
+  "properties": {
+    "catalog_version": {
+      "type": "string",
+      "description": "Semantic version of this catalog.",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$"
+    },
+    "generated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tools": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/Tool" }
+    }
+  },
+  "$defs": {
+    "ToolKind": {
+      "type": "string",
+      "description": "MCP primitive type.",
+      "enum": ["resource", "tool", "prompt"]
+    },
+    "RiskTier": {
+      "type": "string",
+      "description": "Blast-radius classification. read_only = no mutation; mutating_snd = sandbox-affecting; mutating_prod = production-affecting; destructive = irreversible.",
+      "enum": ["read_only", "mutating_snd", "mutating_prod", "destructive"]
+    },
+    "EnvironmentScope": {
+      "type": "string",
+      "enum": ["none", "snd", "prd", "any"]
+    },
+    "OperationKind": {
+      "type": "string",
+      "description": "How the tool is backed. inline = pure in-process (e.g. render); argo_workflow = submits an Argo WorkflowTemplate; k8s_read = reads Kubernetes/Argo state; webhook = re-emits the CI webhook/dispatcher path.",
+      "enum": ["inline", "argo_workflow", "k8s_read", "webhook"]
+    },
+    "Tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind",
+        "title",
+        "description",
+        "risk_tier",
+        "operation_kind",
+        "idempotent",
+        "tenant_scoped"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Stable tool identifier, e.g. promote_app.",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "kind": { "$ref": "#/$defs/ToolKind" },
+        "title": { "type": "string" },
+        "description": {
+          "type": "string",
+          "description": "What the tool does, in one or two sentences, written for an LLM consumer."
+        },
+        "risk_tier": { "$ref": "#/$defs/RiskTier" },
+        "operation_kind": { "$ref": "#/$defs/OperationKind" },
+        "requires_approval": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether policy requires an approval decision before execution. Resolved by the PolicyDecisionProvider, not hardcoded per tool."
+        },
+        "idempotent": {
+          "type": "boolean",
+          "description": "Whether repeated identical invocations are safe and deduplicated."
+        },
+        "tenant_scoped": {
+          "type": "boolean",
+          "description": "Whether the tool operates within a single Luban project/tenant."
+        },
+        "environment_scope": { "$ref": "#/$defs/EnvironmentScope" },
+        "mutates": {
+          "type": "array",
+          "description": "External systems this tool can change.",
+          "items": { "type": "string" }
+        },
+        "arg_schema": {
+          "type": "object",
+          "description": "JSON Schema for the tool's arguments."
+        },
+        "result_schema": {
+          "type": "object",
+          "description": "JSON Schema for the tool's immediate result."
+        }
+      }
+    }
+  }
+}

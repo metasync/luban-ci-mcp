@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: luban-ci-mcp-config
+  namespace: luban-ci-mcp
+  labels:
+    app.kubernetes.io/name: luban-ci-mcp
+data:
+  LUBAN_CI_MCP_TRANSPORT: "streamable-http"
+  LUBAN_CI_MCP_HOST: "0.0.0.0"
+  LUBAN_CI_MCP_PORT: "8000"
+  LUBAN_CI_MCP_HTTP_PATH: "/mcp"
+  LUBAN_CI_MCP_AUDIT_SINK: "stderr"
+  LUBAN_CI_MCP_OTEL_SERVICE_NAME: "luban-ci-mcp"
+  LUBAN_CI_MCP_SCHEMA_DIR: "/app/shared/contracts/schemas"

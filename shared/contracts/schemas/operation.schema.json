@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/operation.schema.json",
+  "title": "Luban CI MCP Operation",
+  "description": "The asynchronous lifecycle object returned by any mutating tool. Operations are the unit of work; they wrap an Argo workflow today and may wrap a future Luban CI control-plane API without changing this contract.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["operation_id", "tool", "phase", "submitted_at"],
+  "properties": {
+    "operation_id": {
+      "type": "string",
+      "description": "Stable handle for the operation (backed by the Argo workflow name today)."
+    },
+    "tool": {
+      "type": "string",
+      "description": "The tool that produced this operation."
+    },
+    "phase": { "$ref": "#/$defs/Phase" },
+    "target": { "$ref": "#/$defs/OperationTarget" },
+    "submitted_at": { "type": "string", "format": "date-time" },
+    "updated_at": { "type": "string", "format": "date-time" },
+    "finished_at": { "type": "string", "format": "date-time" },
+    "steps": {
+      "type": "array",
+      "description": "Per-step progress, including steps that failed in a partially successful operation.",
+      "items": { "$ref": "#/$defs/Step" }
+    },
+    "result": {
+      "type": "object",
+      "description": "Structured outcome on success (e.g. created repo URL, registered location)."
+    },
+    "error": { "$ref": "#/$defs/Error" },
+    "links": { "$ref": "#/$defs/Links" }
+  },
+  "$defs": {
+    "Phase": {
+      "type": "string",
+      "description": "partial = the operation completed some steps but not all; consumers MUST handle it explicitly.",
+      "enum": ["submitted", "running", "succeeded", "failed", "partial", "cancelled"]
+    },
+    "StepPhase": {
+      "type": "string",
+      "enum": ["pending", "running", "succeeded", "failed", "skipped"]
+    },
+    "OperationTarget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project": { "type": "string" },
+        "environment": { "type": "string", "enum": ["snd", "prd"] },
+        "cluster": { "type": "string" }
+      }
+    },
+    "Step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "phase"],
+      "properties": {
+        "name": { "type": "string" },
+        "phase": { "$ref": "#/$defs/StepPhase" },
+        "started_at": { "type": "string", "format": "date-time" },
+        "finished_at": { "type": "string", "format": "date-time" },
+        "message": { "type": "string" }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string" },
+        "retryable": { "type": "boolean", "default": false }
+      }
+    },
+    "Links": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workflow_url": { "type": "string", "format": "uri" },
+        "logs_url": { "type": "string", "format": "uri" }
+      }
+    }
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/identity-context.schema.json",
+  "title": "Luban CI MCP Identity Context",
+  "description": "The authenticated caller's identity as resolved by the server. Drives authorization, tenancy scoping, and audit attribution. The same shape covers both human and agent callers so the surface stays uniform.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["subject", "kind"],
+  "properties": {
+    "subject": {
+      "type": "string",
+      "description": "Stable principal identifier (Keycloak subject for humans; agent principal id for agents)."
+    },
+    "kind": { "$ref": "#/$defs/PrincipalKind" },
+    "display_name": { "type": "string" },
+    "auth_method": { "$ref": "#/$defs/AuthMethod" },
+    "groups": {
+      "type": "array",
+      "description": "Identity-provider groups (e.g. Keycloak) used to derive grants.",
+      "items": { "type": "string" }
+    },
+    "roles": {
+      "type": "array",
+      "description": "Normalized roles (e.g. developer, admin, operator).",
+      "items": { "type": "string" }
+    },
+    "agent": { "$ref": "#/$defs/AgentIdentity" },
+    "tenant_grants": {
+      "type": "array",
+      "description": "Luban projects/tenants the caller may act within.",
+      "items": { "type": "string" }
+    },
+    "environments": {
+      "type": "array",
+      "description": "Environments the caller may target.",
+      "items": { "type": "string", "enum": ["snd", "prd"] }
+    },
+    "clusters": {
+      "type": "array",
+      "description": "Logical clusters the caller may target.",
+      "items": { "type": "string" }
+    },
+    "on_behalf_of": {
+      "type": "string",
+      "description": "Human principal an agent is acting for, when applicable. Recorded for audit."
+    }
+  },
+  "$defs": {
+    "PrincipalKind": {
+      "type": "string",
+      "enum": ["human", "agent", "service"]
+    },
+    "AuthMethod": {
+      "type": "string",
+      "enum": ["oidc", "client_credentials", "workload_identity", "impersonation"]
+    },
+    "AgentIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Present when kind is agent. Each agent has a distinct principal so it can be audited, rate-limited, and revoked independently.",
+      "required": ["agent_id"],
+      "properties": {
+        "agent_id": { "type": "string", "description": "e.g. agent:triage-agent." },
+        "name": { "type": "string" },
+        "owner": { "type": "string", "description": "Team or system accountable for the agent." }
+      }
+    }
+  }
+}

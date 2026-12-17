@@ -1,0 +1,48 @@
+{
+  "catalog_version": "0.1.0",
+  "tools": [
+    {
+      "name": "whoami",
+      "kind": "resource",
+      "title": "Who am I",
+      "description": "Return the authenticated caller's identity context (principal, roles, tenant grants, environments, clusters).",
+      "risk_tier": "read_only",
+      "operation_kind": "inline",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": false,
+      "environment_scope": "none",
+      "mutates": [],
+      "result_schema": {
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_operation",
+      "kind": "tool",
+      "title": "Get operation",
+      "description": "Return the state of an asynchronous operation by id, including per-step progress and partial-failure details.",
+      "risk_tier": "read_only",
+      "operation_kind": "k8s_read",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "any",
+      "mutates": [],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["operation_id"],
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "result_schema": {
+        "type": "object"
+      }
+    }
+  ]
+}

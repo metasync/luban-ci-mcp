@@ -1,0 +1,32 @@
+# Least-privilege RBAC for S0.
+#
+# The ServiceAccount may only read its own configuration. It CANNOT create or
+# modify Workflows (AC-006). The narrowly-scoped workflow-submit permission is
+# introduced in S2, limited to specific WorkflowTemplates.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: luban-ci-mcp
+  namespace: luban-ci-mcp
+  labels:
+    app.kubernetes.io/name: luban-ci-mcp
+rules:
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: luban-ci-mcp
+  namespace: luban-ci-mcp
+  labels:
+    app.kubernetes.io/name: luban-ci-mcp
+subjects:
+  - kind: ServiceAccount
+    name: luban-ci-mcp-sa
+    namespace: luban-ci-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: luban-ci-mcp

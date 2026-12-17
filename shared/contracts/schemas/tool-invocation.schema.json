@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/tool-invocation.schema.json",
+  "title": "Luban CI MCP Tool Invocation",
+  "description": "Request envelope for invoking a tool, and the response envelope returned. The root schema is the request; the response is provided under $defs.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tool", "arguments"],
+  "properties": {
+    "tool": {
+      "type": "string",
+      "description": "Tool name from tool-catalog.schema.json.",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "arguments": {
+      "type": "object",
+      "description": "Tool-specific arguments, validated against the tool's arg_schema."
+    },
+    "target": { "$ref": "#/$defs/Target" },
+    "idempotency_key": {
+      "type": "string",
+      "description": "Client-supplied key so retries deduplicate to the same Operation."
+    },
+    "dry_run": {
+      "type": "boolean",
+      "default": false,
+      "description": "When true, the server returns a plan without mutating anything."
+    }
+  },
+  "$defs": {
+    "Target": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The logical target of the operation. The concrete cluster is resolved server-side from the cluster map and tenant, never taken from a raw caller-supplied cluster.",
+      "properties": {
+        "project": { "type": "string", "description": "Luban project / tenant." },
+        "environment": { "type": "string", "enum": ["snd", "prd"] },
+        "cluster": { "type": "string", "description": "Logical cluster name; must be one the caller is authorized for." }
+      }
+    },
+    "InvocationResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["accepted"],
+      "properties": {
+        "accepted": {
+          "type": "boolean",
+          "description": "Whether the server accepted the invocation (after authorization/policy checks)."
+        },
+        "operation": {
+          "$ref": "operation.schema.json",
+          "description": "Present when the invocation is backed by an asynchronous operation."
+        },
+        "result": {
+          "type": "object",
+          "description": "Present for synchronous/inline results (e.g. render-plan output)."
+        },
+        "denied_reason": {
+          "type": "string",
+          "description": "Present when accepted is false due to authorization or policy."
+        },
+        "error": { "$ref": "#/$defs/Error" }
+      }
+    },
+    "Error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string" },
+        "message": { "type": "string" },
+        "retryable": { "type": "boolean", "default": false }
+      }
+    }
+  }
+}

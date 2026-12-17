@@ -1,0 +1,154 @@
+# Product Spec — luban-ci-mcp
+
+- **Version:** 0.1.0
+- **Status:** Accepted
+- **Related:** [constitution.md](constitution.md), [../shared/contracts/schemas/](../../shared/contracts/schemas/)
+
+## 1. Summary
+
+`luban-ci-mcp` is a governed MCP server that exposes Luban CI operations (bootstrapping, provisioning, promotion, build operations) as a single capability surface usable by both human operators and autonomous AIOps agents. It is a **trigger + observer**: it translates MCP tool calls into Argo `WorkflowTemplate` submissions and status reads, delegates all orchestration to Luban CI, and delegates authorization to the platform.
+
+## 2. Problem
+
+Luban CI today has no programmatic, governed control surface. Its verbs are reachable only through:
+
+- the `luban-provisioner` CLI,
+- manual `kubectl` / `argo submit` of `WorkflowTemplate`s, and
+- Git webhooks.
+
+This blocks two things:
+
+1. **Agentic operation** — AIOps agents cannot safely perform bootstrapping/deployment tasks the way a human engineer does via Argo Workflows / ArgoCD.
+2. **A uniform governed surface** — there is no single place where human and agent actions share the same authorization, tenancy, and audit trail.
+
+## 3. Goals
+
+- Expose Luban CI operations through MCP with a **consistent, versioned tool catalog**.
+- Provide **one governed surface** for humans and agents (Article I).
+- Enforce **least privilege** with a dedicated ServiceAccount and per-agent identities (Article V).
+- Make every operation **asynchronous** with an explicit lifecycle and partial-failure reporting (Article IV, VIII).
+- Be **auditable and observable** end to end (Article IX).
+- Be **multi-cluster ready** in design, even if v1 is single-cluster (Article VI).
+- Be **extensible by policy** without re-architecture (Article X).
+
+## 4. Non-goals
+
+- Replacing `luban-provisioner`, Argo Workflows, or ArgoCD.
+- A general-purpose cluster/command gateway.
+- Implementing provisioning or Git-mutation logic inside the server.
+- Coupling to the Luban AIOps platform (it is one consumer, not the owner).
+- A human approval workflow as a v1 requirement (approval is a *policy decision*, not hardcoded — see §8).
+
+## 5. Consumers
+
+| Consumer | Identity path | Notes |
+|---|---|---|
+| Human developer / DevOps engineer | OIDC via Keycloak (existing `snd` / `prd` realms); token forwarded through the remote HTTP transport | Interactive MCP clients (IDE/CLI). |
+| AIOps agent | Service identity (per-agent client credentials / workload identity) via the AIOps identity-broker | Reaches the server through the AIOps tool-gateway / mcp-broker, subject to the AIOps policy layer. |
+
+## 6. System context
+
+```
+Human dev/DevOps ─┐
+                  ├─▶ MCP client ─▶ [ luban-ci-mcp-server ] ─▶ Argo / Kubernetes API
+AIOps agent ──────┘        ▲                     │
+  (via policy /            │                     └─▶ (observe) Workflow status, logs
+   tool-gateway)     MCP protocol
+```
+
+- The server is a **Deployment** in its own namespace, under a dedicated least-privilege ServiceAccount.
+- It exposes **two transports, one brain**: remote MCP over Streamable HTTP (for agents / remote clients, behind the existing gateway + Keycloak), and a local stdio bridge (for IDE clients) that forwards to the remote server with the caller's token.
+- The **actual orchestration** runs inside Argo workflows under Luban CI's own ServiceAccounts. The MCP server never holds those privileges.
+
+## 7. Architecture
+
+### 7.1 Operation abstraction
+
+A single internal interface — `submit / poll / cancel / result` — backs every write tool, implemented against the Kubernetes/Argo API today. This isolates the backend so a future Luban CI control-plane API can replace Argo without changing any tool schema.
+
+### 7.2 Backend mapping
+
+| Verb family | Backing mechanism |
+|---|---|
+| infra init / update | existing infra `WorkflowTemplate`s |
+| project setup | `luban-project-setup-template` |
+| python-app / dagster platform / gateway / code-location setup | matching setup templates |
+| promote snd→prd | `luban-promotion-template` |
+| `register-location` / `register-platform` | **new thin `WorkflowTemplate`s** (they mutate GitOps repos; no CLI shell-outs) |
+| build operations | reuse the existing **webhook / dispatcher** path; never submit kpack directly |
+| `dry-run` / `config` render | **in-process, read-only** (no cluster round-trip) — the "plan" half of plan/apply |
+
+### 7.3 Tool-surface model
+
+- **Resources** (read-only): workflow status/history, app registry, platform and code-location registries, tenant namespaces, effective merged config, **render-plan**.
+- **Tools** (mutating): the verb families above, excluding render.
+- **Prompts** (guided flows): e.g. "onboard a dbt code location", "promote app to prod".
+
+Every tool carries machine-readable metadata: `risk_tier`, `requires_approval`, `idempotent`, `tenant_scoped`, `environment_scoped`, `operation_backed`. This metadata is the contract consumed by both the AIOps policy layer and any approval flow.
+
+### 7.4 Build operations (reframed)
+
+The server exposes build **intent**, not build **parameters**. Tools take an `app` (and optional `ref`) and resolve everything else server-side from the registry. This avoids the tight coupling to repository parameters, prevents injection/typo risk, and routes through the existing supersede/dedup logic. In v1, build is primarily **observability** (status, logs, failure reason) plus a bounded `rebuild`/`retry` intent.
+
+## 8. Identity, authorization & policy
+
+- **Platform is the source of truth** (Article II). The caller's real identity is presented to Kubernetes/Argo so platform RBAC decides what may be submitted where. Where the cluster API is already OIDC-enabled against Keycloak, the user token is forwarded directly; impersonation is the fallback.
+- **Per-agent identities.** Each agent gets a distinct service principal (`agent:<name>`) so it can be audited, rate-limited, and revoked independently. No shared broad ServiceAccount.
+- **Attribution is always preserved.** Even though workflows execute under their own ServiceAccount, the requesting principal is recorded on the workflow (`luban.io/requested-by`, `luban.io/on-behalf-of`) and in the audit trail.
+- **Tenancy.** A Luban tenant corresponds to a Luban project. Tenant scoping is derived from the authenticated principal and validated server-side; a caller from project X cannot name project Y.
+- **Approval is policy.** v1 requires **run-time authorization** and **rate limiting** but not a manual approval gate, because most pipelines are pre-approved at design time. A `PolicyDecisionProvider` seam is kept so approval can be enabled per tool/tenant/environment later without re-architecture.
+
+## 9. Multi-cluster
+
+Multi-cluster is a target deliverable. Even in single-cluster v1:
+
+- every `Operation` carries a `target_cluster` dimension (defaulting to the registered cluster),
+- the cluster is resolved from the Luban cluster map and the tenant — never from a raw tool argument.
+
+Adding a second cluster later is therefore a registration step, not a refactor.
+
+## 10. Delivery stages
+
+Full SDD increments (spec / plan / tasks) are authored per stage under `spec/stages/`.
+
+| Stage | Scope |
+|---|---|
+| **S0 — Foundations** | Product scaffold, namespace, least-priv ServiceAccount + Role, both transports, Keycloak client registration, config loading, observability/audit skeleton, `Operation` abstraction against a mock backend. |
+| **S1 — Read-only** | Workflow status/history, registries, tenant namespaces, effective config, render-plan. |
+| **S2 — Sandbox writes** | Submit setup workflows + new `register-*` templates; async handles + status. |
+| **S3 — Governed prod** | Promote→prd, infra verbs, risk tiers + run-time authorization + audit hardening + per-principal identity. |
+| **S4 — Multi-cluster** | Cluster dimension end to end. |
+| **S5 — AIOps integration** | Register behind the AIOps tool-gateway / mcp-broker; delegate policy to `policy-center`. |
+
+## 11. Contracts & versioning
+
+All cross-boundary payloads are versioned JSON Schemas under [`shared/contracts/schemas/`](../../shared/contracts/schemas/):
+
+- `tool-catalog.schema.json`
+- `tool-invocation.schema.json`
+- `operation.schema.json`
+- `identity-context.schema.json`
+- `audit-event.schema.json`
+
+Tool schemas have a single source of truth and are tied to the `luban-provisioner` / workflow-template versions they depend on.
+
+## 12. Observability & audit
+
+- Every invocation emits an **audit event** (principal, tool, target, decision, operation id, result) — see `audit-event.schema.json`.
+- Every invocation emits an **OpenTelemetry span**, using the same conventions as the rest of Luban.
+- Operation lifecycle events flow to the shared observability stack so an agent's action is traceable end to end.
+
+## 13. Open questions
+
+1. Single-cluster v1 vs. cluster-aware from the start (design must support both).
+2. v1 approval mechanism shape (interactive vs. policy config) and its mapping to `policy-center` later.
+3. Tenant → principal mapping source (Keycloak groups vs. ArgoCD `AppProject` bindings vs. a new registry).
+4. Whether build triggering is exposed in v1 at all, given it overlaps the webhook path.
+
+## 14. Product-level acceptance
+
+- Human and agent callers reach the same governed surface with identical semantics.
+- No tool can act outside the caller's authorized tenants/environments.
+- Every mutating call returns an `Operation` handle and reports partial failures.
+- Every invocation produces an audit event and a trace.
+- Adding a second cluster requires no change to any tool schema.

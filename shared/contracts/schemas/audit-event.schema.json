@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/audit-event.schema.json",
+  "title": "Luban CI MCP Audit Event",
+  "description": "The audit record emitted for every tool invocation and policy decision. Provides end-to-end traceability from principal to operation result.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["event_id", "timestamp", "principal", "tool", "decision"],
+  "properties": {
+    "event_id": { "type": "string" },
+    "timestamp": { "type": "string", "format": "date-time" },
+    "principal": { "$ref": "#/$defs/Principal" },
+    "tool": { "type": "string" },
+    "target": { "$ref": "#/$defs/Target" },
+    "risk_tier": {
+      "type": "string",
+      "enum": ["read_only", "mutating_snd", "mutating_prod", "destructive"]
+    },
+    "decision": { "$ref": "#/$defs/Decision" },
+    "operation_id": {
+      "type": "string",
+      "description": "Correlates the audit event with the resulting operation, when one was created."
+    },
+    "result_status": {
+      "type": "string",
+      "enum": ["accepted", "denied", "succeeded", "failed", "partial", "error"]
+    },
+    "arguments_digest": {
+      "type": "string",
+      "description": "Hash of the invocation arguments, to record what was requested without storing sensitive values verbatim."
+    },
+    "trace_id": {
+      "type": "string",
+      "description": "OpenTelemetry trace id for correlating with spans."
+    }
+  },
+  "$defs": {
+    "Principal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["subject", "kind"],
+      "properties": {
+        "subject": { "type": "string" },
+        "kind": { "type": "string", "enum": ["human", "agent", "service"] },
+        "agent_id": { "type": "string" },
+        "on_behalf_of": { "type": "string" }
+      }
+    },
+    "Target": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project": { "type": "string" },
+        "environment": { "type": "string", "enum": ["snd", "prd"] },
+        "cluster": { "type": "string" }
+      }
+    },
+    "Decision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome"],
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "enum": ["allow", "deny", "require_approval"]
+        },
+        "provider": {
+          "type": "string",
+          "description": "Which policy provider made the decision, e.g. local-config or policy-center."
+        },
+        "reason": { "type": "string" }
+      }
+    }
+  }
+}

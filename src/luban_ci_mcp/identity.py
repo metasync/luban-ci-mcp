@@ -1,0 +1,189 @@
+"""Identity resolution and coarse authorization (FR-S0-030 … FR-S0-034).
+
+The server validates the caller's bearer token and normalizes it into an
+``IdentityContext``. Only *coarse* checks happen here; the platform (Kubernetes /
+Argo RBAC) remains the source of truth for authorization (Art. II).
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from typing import Any
+
+import jwt
+from jwt import PyJWKSet
+from mcp.server.auth.provider import AccessToken, TokenVerifier
+
+from .catalog import CatalogEntry
+from .config import Settings
+from .contracts import AgentIdentity, IdentityContext, PrincipalKind, Target
+
+logger = logging.getLogger(__name__)
+
+_HUMAN, _AGENT, _SERVICE = "human", "agent", "service"
+
+
+class AuthorizationError(Exception):
+    """Raised when a caller is not authorized for the requested target."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+class KeycloakTokenVerifier(TokenVerifier):
+    """Validate Keycloak-issued JWTs against a JWKS document.
+
+    In production ``jwks_url`` is the Keycloak JWKS endpoint. Tests inject a
+    static JWKS document via ``jwks`` so no network call is required.
+    """
+
+    def __init__(
+        self,
+        *,
+        jwks_url: str | None,
+        issuer: str,
+        audience: str | None,
+        jwks: dict[str, Any] | None = None,
+        client_factory: Callable[[str], Any] | None = None,
+    ) -> None:
+        self._jwks_url = jwks_url
+        self._issuer = issuer
+        self._audience = audience
+        self._static_jwks = PyJWKSet.from_dict(jwks) if jwks else None
+        if jwks_url:
+            if client_factory is not None:
+                self._jwk_client = client_factory(jwks_url)
+            else:
+                from jwt import PyJWKClient
+
+                self._jwk_client = PyJWKClient(jwks_url)
+        else:
+            self._jwk_client = None
+
+    def _resolve_signing_key(self, token: str) -> Any | None:
+        if self._static_jwks is not None:
+            try:
+                kid = jwt.get_unverified_header(token).get("kid")
+            except jwt.PyJWTError:
+                return None
+            if kid is None:
+                return None
+            for jwk in self._static_jwks.keys:
+                if jwk.key_id == kid:
+                    return jwk.key
+            return None
+        if self._jwk_client is not None:
+            return self._jwk_client.get_signing_key_from_jwt(token).key
+        return None
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        try:
+            signing_key = self._resolve_signing_key(token)
+        except Exception as exc:
+            logger.warning("JWKS resolution failed: %s", exc)
+            return None
+        if signing_key is None:
+            return None
+
+        try:
+            claims = jwt.decode(
+                token,
+                signing_key,
+                algorithms=["RS256"],
+                issuer=self._issuer,
+                audience=self._audience,
+                options={"verify_aud": self._audience is not None},
+            )
+        except jwt.PyJWTError as exc:
+            logger.info("token rejected: %s", exc)
+            return None
+
+        return AccessToken(
+            token=token,
+            client_id=str(claims.get("azp") or claims.get("client_id") or ""),
+            scopes=_scopes(claims),
+            expires_at=claims.get("exp"),
+            resource=claims.get("aud") if isinstance(claims.get("aud"), str) else None,
+            subject=str(claims.get("sub", "")),
+            claims=claims,
+        )
+
+
+def _scopes(claims: dict[str, Any]) -> list[str]:
+    scope = claims.get("scope")
+    if isinstance(scope, str):
+        return scope.split()
+    scp = claims.get("scp")
+    if isinstance(scp, list):
+        return [str(s) for s in scp]
+    return []
+
+
+def build_identity_context(access_token: AccessToken, settings: Settings) -> IdentityContext:
+    """Normalize an ``AccessToken`` into an identity context (FR-S0-032)."""
+    claims: dict[str, Any] = access_token.claims or {}
+
+    kind: PrincipalKind = claims.get("luban_principal_kind") or _infer_kind(access_token, claims)
+
+    agent: AgentIdentity | None = None
+    if kind in (_AGENT, _SERVICE):
+        agent_id = claims.get("agent_id") or f"agent:{access_token.client_id or access_token.subject}"
+        agent = AgentIdentity(
+            agent_id=agent_id,
+            name=claims.get("agent_name"),
+            owner=claims.get("agent_owner"),
+        )
+
+    return IdentityContext(
+        subject=str(access_token.subject),
+        kind=kind,
+        display_name=claims.get("preferred_username") or claims.get("name"),
+        auth_method="oidc" if kind == _HUMAN else "client_credentials",
+        groups=list(claims.get("groups") or []),
+        roles=list(claims.get("luban_roles") or []),
+        agent=agent,
+        tenant_grants=list(claims.get("luban_tenants") or settings.default_tenants),
+        environments=list(claims.get("luban_environments") or settings.default_environments),
+        clusters=list(claims.get("luban_clusters") or settings.default_clusters),
+        on_behalf_of=claims.get("luban_on_behalf_of"),
+    )
+
+
+def _infer_kind(access_token: AccessToken, claims: dict[str, Any]) -> PrincipalKind:
+    """Default classification when no explicit principal-kind claim is present.
+
+    A token that carries a client identity but no user markers is treated as an
+    agent/service; anything else is treated as a human.
+    """
+    if claims.get("agent_id"):
+        return _AGENT
+    has_client = bool(access_token.client_id)
+    has_user_markers = bool(claims.get("groups") or claims.get("email"))
+    if has_client and not has_user_markers:
+        return _AGENT
+    return _HUMAN
+
+
+def authorize(identity: IdentityContext, target: Target | None, entry: CatalogEntry) -> None:
+    """Coarse, fail-closed authorization for tenant/environment/cluster scope.
+
+    This is a fail-fast guardrail only; it does not replace platform RBAC
+    (Art. II). Empty grants deny access to the corresponding target dimension.
+    """
+    if target is None:
+        return
+
+    if target.project is not None and target.project not in identity.tenant_grants:
+        raise AuthorizationError(
+            f"principal '{identity.subject}' is not authorized for project '{target.project}'"
+        )
+    if target.environment is not None and target.environment not in identity.environments:
+        raise AuthorizationError(
+            f"principal '{identity.subject}' is not authorized for environment '{target.environment}'"
+        )
+    if target.cluster is not None and target.cluster not in identity.clusters:
+        raise AuthorizationError(
+            f"principal '{identity.subject}' is not authorized for cluster '{target.cluster}'"
+        )

@@ -1,0 +1,33 @@
+# Secrets
+/secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.uv/
+
+# Build artifacts
+dist/
+build/
+*.egg-info/
+
+# Test / tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Environment
+.env
+.env.*
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+
+# Trae
+.trae
