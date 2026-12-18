@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/workflow-summary.schema.json",
+  "title": "Luban CI workflow history",
+  "description": "A best-effort window of Argo workflow runs (FR-S1-030). Retention is TTL-bounded; no durability is promised.",
+  "$ref": "#/$defs/WorkflowHistory",
+  "$defs": {
+    "WorkflowSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "namespace", "phase"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "namespace": { "type": "string", "minLength": 1 },
+        "phase": {
+          "type": "string",
+          "description": "Argo workflow phase (Pending, Running, Succeeded, Failed, Error, …)."
+        },
+        "started_at": { "type": ["string", "null"], "format": "date-time" },
+        "finished_at": { "type": ["string", "null"], "format": "date-time" },
+        "message": { "type": ["string", "null"] },
+        "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "WorkflowHistory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "retention_window_hours", "best_effort"],
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/WorkflowSummary" } },
+        "retention_window_hours": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Upper bound of the retention window, echoed so callers know history is not durable."
+        },
+        "best_effort": { "type": "boolean" }
+      }
+    }
+  }
+}

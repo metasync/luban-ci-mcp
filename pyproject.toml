@@ -14,6 +14,8 @@ dependencies = [
     "opentelemetry-sdk>=1.25",
     "opentelemetry-exporter-otlp-proto-http>=1.25",
     "uvicorn>=0.30",
+    "kubernetes>=29.0.0",
+    "pyyaml>=6.0.1",
 ]
 
 [dependency-groups]

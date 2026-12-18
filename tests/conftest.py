@@ -24,11 +24,79 @@ from luban_ci_mcp.catalog import load_catalog
 from luban_ci_mcp.config import Settings
 from luban_ci_mcp.observability import AuditEmitter
 from luban_ci_mcp.operations import MockOperationBackend
+from luban_ci_mcp.platform import TargetNotFound
 from luban_ci_mcp.policies import AllowAllPolicy
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_DIR = REPO_ROOT / "shared" / "contracts" / "schemas"
 MANIFESTS_DIR = REPO_ROOT / "manifests"
+
+
+class FakePlatformClient:
+    """In-memory ``PlatformClient`` so S1 read tests need no cluster.
+
+    Every read records its call so tests can assert *what* was queried, and
+    per-namespace maps make tenant-isolation negative tests explicit.
+    """
+
+    def __init__(
+        self,
+        *,
+        cluster_map: dict[str, str] | None = None,
+        workflows: dict[str, list[dict]] | None = None,
+        applications: dict[str, list[dict]] | None = None,
+        appprojects: dict[str, list[dict]] | None = None,
+        configmaps: dict[tuple[str, str], dict] | None = None,
+        namespaces: list[dict] | None = None,
+    ) -> None:
+        self._cluster_map = (
+            cluster_map if cluster_map is not None else {"snd": "https://snd.example"}
+        )
+        self._workflows = workflows or {}
+        self._applications = applications or {}
+        self._appprojects = appprojects or {}
+        self._configmaps = configmaps or {}
+        self._namespaces = namespaces or []
+        self.calls: list[tuple] = []
+
+    def cluster_map(self) -> dict[str, str]:
+        return dict(self._cluster_map)
+
+    def list_workflows(self, namespace: str, *, label_selector: str | None = None) -> list[dict]:
+        self.calls.append(("list_workflows", namespace, label_selector))
+        return list(self._workflows.get(namespace, []))
+
+    def get_workflow(self, namespace: str, name: str) -> dict:
+        self.calls.append(("get_workflow", namespace, name))
+        for workflow in self._workflows.get(namespace, []):
+            if (workflow.get("metadata") or {}).get("name") == name:
+                return workflow
+        raise TargetNotFound(f"workflow '{name}' not found in '{namespace}'")
+
+    def list_applications(self, namespace: str) -> list[dict]:
+        self.calls.append(("list_applications", namespace))
+        return list(self._applications.get(namespace, []))
+
+    def list_appprojects(self, namespace: str) -> list[dict]:
+        self.calls.append(("list_appprojects", namespace))
+        return list(self._appprojects.get(namespace, []))
+
+    def get_configmap(self, namespace: str, name: str) -> dict:
+        self.calls.append(("get_configmap", namespace, name))
+        try:
+            return self._configmaps[(namespace, name)]
+        except KeyError:
+            raise TargetNotFound(f"configmap '{name}' not found in '{namespace}'") from None
+
+    def list_namespaces(self, *, label_selector: str | None = None) -> list[dict]:
+        self.calls.append(("list_namespaces", label_selector))
+        return list(self._namespaces)
+
+
+@pytest.fixture()
+def fake_platform():
+    """Factory returning an in-memory ``PlatformClient`` (``FakePlatformClient``)."""
+    return FakePlatformClient
 
 
 @pytest.fixture(scope="session")
@@ -97,6 +165,7 @@ def tracer_and_exporter() -> tuple[trace.Tracer, InMemorySpanExporter]:
 @pytest.fixture()
 def make_runtime(settings: Settings):
     """Factory building a ``Runtime`` with overridable seams."""
+    base_settings = settings
 
     def _make(
         *,
@@ -104,14 +173,18 @@ def make_runtime(settings: Settings):
         policy=None,
         stream=None,
         tracer=None,
+        platform=None,
+        settings=None,
     ) -> Runtime:
+        active = settings or base_settings
         return Runtime(
-            settings=settings,
-            catalog=load_catalog(settings.catalog_path, settings.schema_dir),
+            settings=active,
+            catalog=load_catalog(active.catalog_path, active.schema_dir),
             backend=backend or MockOperationBackend(),
             policy=policy or AllowAllPolicy(),
             audit=AuditEmitter("stderr", stream=stream if stream is not None else io.StringIO()),
             tracer=tracer or trace.get_tracer("luban-ci-mcp-tests"),
+            platform_factory=(lambda p=platform: p) if platform is not None else None,
         )
 
     return _make

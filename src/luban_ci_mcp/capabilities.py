@@ -25,7 +25,9 @@ from .contracts import (
 from .identity import AuthorizationError, authorize
 from .observability import AuditEmitter, arguments_digest, init_tracing
 from .operations import MockOperationBackend, OperationBackend, OperationNotFound
+from .platform import KubernetesPlatformClient, PlatformClient, PlatformError
 from .policies import AllowAllPolicy, PolicyDecisionProvider
+from .reads import READ_HANDLERS
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +55,7 @@ async def _get_operation(runtime: "Runtime", identity: IdentityContext, argument
 HANDLERS: dict[str, Handler] = {
     "whoami": _whoami,
     "get_operation": _get_operation,
+    **READ_HANDLERS,
 }
 
 
@@ -68,6 +71,7 @@ class Runtime:
         policy: PolicyDecisionProvider,
         audit: AuditEmitter,
         tracer: trace.Tracer,
+        platform_factory: Callable[[], PlatformClient] | None = None,
     ) -> None:
         self.settings = settings
         self.catalog = catalog
@@ -75,6 +79,25 @@ class Runtime:
         self.policy = policy
         self.audit = audit
         self.tracer = tracer
+        self._platform_factory = platform_factory
+        self._platform: PlatformClient | None = None
+
+    def platform_client(self) -> PlatformClient:
+        """Return the platform read client, building it lazily on first use.
+
+        The in-cluster client is only constructed when a read actually needs it,
+        so local runs and tests that never read do not require a cluster.
+        """
+        if self._platform is None:
+            factory = self._platform_factory or self._default_platform_factory
+            self._platform = factory()
+        return self._platform
+
+    def _default_platform_factory(self) -> PlatformClient:
+        return KubernetesPlatformClient.from_in_cluster(
+            luban_config_namespace=self.settings.platform_luban_config_namespace,
+            luban_config_name=self.settings.platform_luban_config_name,
+        )
 
     async def call(
         self,
@@ -155,6 +178,19 @@ class Runtime:
                     arguments=arguments,
                 )
                 raise
+            except PlatformError as exc:
+                span.set_attribute("mcp.error", exc.code)
+                span.record_exception(exc)
+                self._audit(
+                    identity=identity,
+                    entry=entry,
+                    target=target,
+                    decision=decision,
+                    result_status="error",
+                    trace_id=trace_id,
+                    arguments=arguments,
+                )
+                return {"accepted": False, "error": {"code": exc.code, "message": str(exc)}}
 
             operation_id = result.get("operation_id") if isinstance(result, dict) else None
             self._audit(

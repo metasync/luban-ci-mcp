@@ -84,6 +84,11 @@ async def _get_operation(session: ClientSession, operation_id: str) -> dict:
     return json.loads(result.content[0].text)
 
 
+async def _call_tool(session: ClientSession, name: str, arguments: dict) -> dict:
+    result = await session.call_tool(name, arguments)
+    return json.loads(result.content[0].text)
+
+
 def _events(stream: io.StringIO) -> list[dict]:
     return [json.loads(line) for line in stream.getvalue().splitlines() if line]
 
@@ -211,3 +216,60 @@ async def test_unauthenticated_http_call_is_rejected() -> None:
 
     assert response.status_code == 401
     assert "www-authenticate" in response.headers
+
+
+async def test_read_is_identical_over_both_transports(
+    make_runtime, settings: Settings, validate, schemas: dict[str, dict], fake_platform
+) -> None:
+    """AC-S1-006: a read returns identical, schema-valid results on both transports."""
+    platform = fake_platform(
+        appprojects={
+            "argocd": [{"metadata": {"name": "snd-demo"}}, {"metadata": {"name": "snd-other"}}]
+        }
+    )
+    server = build_server(settings, runtime=make_runtime(platform=platform))
+
+    async with _in_memory_session(server) as session:
+        over_in_memory = await _call_tool(session, "list_tenants", {})
+
+    async with _http_endpoint(server) as url:
+        async with _http_session(url) as session:
+            over_http = await _call_tool(session, "list_tenants", {})
+
+    assert over_in_memory == over_http
+    assert over_in_memory["accepted"] is True
+    assert [item["project"] for item in over_in_memory["result"]["items"]] == ["demo"]
+    validate(over_in_memory["result"], schemas["tenant.schema.json"])
+
+
+async def test_read_emits_exactly_one_audit_event_and_one_span(
+    make_runtime, settings: Settings, tracer_and_exporter, fake_platform
+) -> None:
+    """AC-S1-004: every read is audited and traced once, correlated by trace_id."""
+    tracer, exporter = tracer_and_exporter
+    stream = io.StringIO()
+    platform = fake_platform(
+        workflows={
+            "ci-demo": [
+                {"metadata": {"name": "demo-run-1", "labels": {}}, "status": {"phase": "Succeeded"}}
+            ]
+        }
+    )
+    runtime = make_runtime(platform=platform, stream=stream, tracer=tracer)
+    server = build_server(settings, runtime=runtime)
+
+    async with _in_memory_session(server) as session:
+        await _call_tool(session, "list_workflow_runs", {})
+
+    events = _events(stream)
+    spans = exporter.get_finished_spans()
+
+    assert len(events) == 1
+    assert len(spans) == 1
+    assert events[0]["tool"] == "list_workflow_runs"
+    assert events[0]["risk_tier"] == "read_only"
+    assert events[0]["result_status"] == "succeeded"
+    assert spans[0].name == "mcp/list_workflow_runs"
+    assert {event["trace_id"] for event in events} == {
+        format(span.get_span_context().trace_id, "032x") for span in spans
+    }

@@ -4,7 +4,7 @@ A governed [Model Context Protocol](https://modelcontextprotocol.io) server that
 
 - **Repository / product name:** `luban-ci-mcp`
 - **Deployed service name:** `luban-ci-mcp-server`
-- **Status:** S0 (Foundations) verified — all 31 tasks done; the server deploys and reports ready in a cluster. See [S0 tasks](docs/spec/stages/s0-foundations.tasks.md).
+- **Status:** S0 (Foundations) **verified** — all 31 tasks done; the server deploys and reports ready in a cluster ([S0 tasks](docs/spec/stages/s0-foundations.tasks.md)). S1 (Read-only) is **implemented** — all 30 tasks done; live acceptance passed all seven read surfaces against the `orbstack` dev cluster ([S1 tasks](docs/spec/stages/s1-read-only.tasks.md)).
 
 ## What it is
 

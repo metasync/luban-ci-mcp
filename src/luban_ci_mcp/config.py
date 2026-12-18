@@ -64,6 +64,25 @@ class Settings(BaseSettings):
     default_environments: list[Literal["snd", "prd"]] = Field(default_factory=list)
     default_clusters: list[str] = Field(default_factory=list)
 
+    # --- S1 read surface (FR-S1-030 … FR-S1-037) ---
+    # Namespaces the read client discovers from/talks to. All are configuration,
+    # never caller-supplied (Art. VIII).
+    platform_argocd_namespace: str = "argocd"
+    platform_gateway_namespace: str = "gateway"
+    platform_luban_config_namespace: str = "luban-ci"
+    platform_luban_config_name: str = "luban-config"
+    # Gateway application whose `<app>-registry` ConfigMap records platforms.
+    platform_registry_app: str = "dagster-gateway"
+    platform_code_location_configmap: str = "dagster-workspace"
+    # App-type ConfigMaps layered on top of `luban-config` when reconstructing
+    # the cluster-scope configuration.
+    platform_app_type_configmaps: list[str] = Field(default_factory=list)
+    # Workflow reads happen in `ci-*` namespaces plus this system namespace.
+    workflow_namespace_prefix: str = "ci-"
+    workflow_system_namespace: str = "luban-ci"
+    # Upper bound of the (TTL-bounded) workflow retention window, echoed to callers.
+    workflow_retention_window_hours: int = Field(default=24, ge=0)
+
     # --- Observability (FR-S0-061) ---
     otel_service_name: str = "luban-ci-mcp"
     otel_exporter_otlp_endpoint: str | None = None

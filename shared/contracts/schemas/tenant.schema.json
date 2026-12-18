@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/tenant.schema.json",
+  "title": "Luban CI tenant inventory",
+  "description": "Tenants (Luban projects) discovered from ArgoCD AppProjects and their namespaces (FR-S1-034).",
+  "$ref": "#/$defs/TenantInventory",
+  "$defs": {
+    "Tenant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["project"],
+      "properties": {
+        "project": { "type": "string", "minLength": 1 },
+        "environments": { "type": "array", "items": { "type": "string" } },
+        "namespaces": { "type": "array", "items": { "type": "string" } },
+        "appproject": { "type": ["string", "null"] }
+      }
+    },
+    "TenantInventory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/Tenant" } }
+      }
+    }
+  }
+}

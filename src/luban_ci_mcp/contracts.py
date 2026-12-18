@@ -127,3 +127,91 @@ class ToolInvocationResult(_Model):
     accepted: bool
     result: dict[str, Any] | None = None
     denied_reason: str | None = None
+
+
+# --- S1 read payloads (FR-S1-030 … FR-S1-035, FR-S1-050) -------------------
+
+
+class WorkflowSummary(_Model):
+    """A single Argo workflow run (FR-S1-030)."""
+
+    name: str
+    namespace: str
+    phase: str
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    message: str | None = None
+    labels: dict[str, str] = Field(default_factory=dict)
+
+
+class WorkflowHistory(_Model):
+    """A best-effort window of workflow runs (FR-S1-030).
+
+    ``retention_window_hours`` echoes the TTL bound: results are not durable.
+    """
+
+    items: list[WorkflowSummary] = Field(default_factory=list)
+    retention_window_hours: int
+    best_effort: bool = True
+
+
+class ApplicationSummary(_Model):
+    """An ArgoCD Application's sync/health state (FR-S1-031)."""
+
+    name: str
+    namespace: str
+    project: str | None = None
+    destination_namespace: str | None = None
+    sync_status: str | None = None
+    health_status: str | None = None
+
+
+class ApplicationInventory(_Model):
+    items: list[ApplicationSummary] = Field(default_factory=list)
+
+
+class PlatformRegistry(_Model):
+    """The gateway ``<app>-registry`` payload (FR-S1-032)."""
+
+    source: str
+    namespace: str
+    platforms: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class CodeLocationEntry(_Model):
+    name: str
+    load_from: list[str] = Field(default_factory=list)
+
+
+class CodeLocationRegistry(_Model):
+    """The platform ``dagster-workspace`` payload (FR-S1-033)."""
+
+    source: str
+    namespace: str
+    code_locations: list[CodeLocationEntry] = Field(default_factory=list)
+
+
+class Tenant(_Model):
+    """A Luban project discovered from an AppProject (FR-S1-034)."""
+
+    project: str
+    environments: list[str] = Field(default_factory=list)
+    namespaces: list[str] = Field(default_factory=list)
+    appproject: str | None = None
+
+
+class TenantInventory(_Model):
+    items: list[Tenant] = Field(default_factory=list)
+
+
+class ClusterConfig(_Model):
+    """A reconstructed, cluster-scope configuration (FR-S1-035).
+
+    Explicitly labeled a reconstruction and never a source of truth.
+    """
+
+    source: str
+    cluster: str
+    scope: Literal["cluster"] = "cluster"
+    reconstruction: bool = True
+    values: dict[str, Any] = Field(default_factory=dict)

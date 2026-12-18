@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from typing import Any
 
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings
@@ -19,6 +20,11 @@ from .identity import KeycloakTokenVerifier, build_identity_context
 logger = logging.getLogger(__name__)
 
 WHOAMI_URI = "luban://whoami"
+
+
+def _arguments(**values: Any) -> dict[str, Any]:
+    """Drop unset (``None``) arguments so handlers see only what the caller sent."""
+    return {key: value for key, value in values.items() if value is not None}
 
 
 def _dev_identity(settings: Settings) -> IdentityContext:
@@ -95,6 +101,119 @@ def build_server(settings: Settings, *, runtime: Runtime | None = None) -> MCPSe
     async def get_operation(operation_id: str) -> dict:
         identity = _current_identity(settings)
         return await runtime.call("get_operation", identity, {"operation_id": operation_id})
+
+    # -- S1 read surface (FR-S1-030 … FR-S1-037) -------------------------
+    # Every read is dispatched through the same Runtime.call() pipeline, so it
+    # inherits policy, tenant narrowing, audit and tracing (Art. I, IX).
+
+    @server.tool(
+        name="list_workflow_runs",
+        title="List workflow runs",
+        description=(
+            "List Argo workflow runs within the caller's tenant scope. History is "
+            "best-effort: the response echoes the TTL-bounded retention window."
+        ),
+    )
+    async def list_workflow_runs(
+        cluster: str | None = None,
+        namespace: str | None = None,
+        phase: str | None = None,
+        label_selector: str | None = None,
+        since_hours: float | None = None,
+    ) -> dict:
+        identity = _current_identity(settings)
+        return await runtime.call(
+            "list_workflow_runs",
+            identity,
+            _arguments(
+                cluster=cluster,
+                namespace=namespace,
+                phase=phase,
+                label_selector=label_selector,
+                since_hours=since_hours,
+            ),
+        )
+
+    @server.tool(
+        name="get_workflow_run",
+        title="Get workflow run",
+        description=(
+            "Return a single Argo workflow run by name within the caller's tenant scope."
+        ),
+    )
+    async def get_workflow_run(
+        name: str, namespace: str | None = None, cluster: str | None = None
+    ) -> dict:
+        identity = _current_identity(settings)
+        return await runtime.call(
+            "get_workflow_run",
+            identity,
+            _arguments(name=name, namespace=namespace, cluster=cluster),
+        )
+
+    @server.tool(
+        name="list_applications",
+        title="List applications",
+        description=(
+            "List ArgoCD applications within the caller's tenant scope with sync "
+            "and health status."
+        ),
+    )
+    async def list_applications(cluster: str | None = None) -> dict:
+        identity = _current_identity(settings)
+        return await runtime.call("list_applications", identity, _arguments(cluster=cluster))
+
+    @server.tool(
+        name="list_tenants",
+        title="List tenants",
+        description=(
+            "List Luban tenants (projects) derived from ArgoCD AppProjects, narrowed "
+            "to the caller's tenant scope."
+        ),
+    )
+    async def list_tenants(cluster: str | None = None) -> dict:
+        identity = _current_identity(settings)
+        return await runtime.call("list_tenants", identity, _arguments(cluster=cluster))
+
+    @server.tool(
+        name="get_platform_registry",
+        title="Get platform registry",
+        description=(
+            "Return the gateway `<app>-registry` payload (registered Dagster "
+            "platforms), discovered via ArgoCD."
+        ),
+    )
+    async def get_platform_registry(cluster: str | None = None) -> dict:
+        identity = _current_identity(settings)
+        return await runtime.call(
+            "get_platform_registry", identity, _arguments(cluster=cluster)
+        )
+
+    @server.tool(
+        name="get_code_location_registry",
+        title="Get code-location registry",
+        description=(
+            "Return the platform `dagster-workspace` payload (code locations and "
+            "their load_from entries), discovered via ArgoCD."
+        ),
+    )
+    async def get_code_location_registry(cluster: str | None = None) -> dict:
+        identity = _current_identity(settings)
+        return await runtime.call(
+            "get_code_location_registry", identity, _arguments(cluster=cluster)
+        )
+
+    @server.tool(
+        name="get_cluster_config",
+        title="Get cluster configuration",
+        description=(
+            "Return the reconstructed cluster-scope configuration (luban-config plus "
+            "app-type ConfigMaps). Explicitly a reconstruction, not a source of truth."
+        ),
+    )
+    async def get_cluster_config(cluster: str | None = None) -> dict:
+        identity = _current_identity(settings)
+        return await runtime.call("get_cluster_config", identity, _arguments(cluster=cluster))
 
     @server.custom_route("/healthz", methods=["GET"])
     async def healthz(request: Request) -> JSONResponse:  # noqa: ARG001

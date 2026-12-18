@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/cluster-config.schema.json",
+  "title": "Luban CI cluster configuration",
+  "description": "A reconstructed, cluster-scope configuration (FR-S1-035). It is explicitly labeled a reconstruction and is never a source of truth.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["source", "cluster", "scope", "reconstruction", "values"],
+  "properties": {
+    "source": { "type": "string", "description": "Where the values were merged from, e.g. `luban-config`." },
+    "cluster": { "type": "string", "description": "The resolved cluster this view belongs to." },
+    "scope": { "type": "string", "const": "cluster" },
+    "reconstruction": { "type": "boolean", "const": true },
+    "values": {
+      "type": "object",
+      "description": "Merged key/value configuration (string values, as stored in ConfigMaps).",
+      "additionalProperties": { "type": ["string", "object", "array", "number", "boolean", "null"] }
+    }
+  }
+}

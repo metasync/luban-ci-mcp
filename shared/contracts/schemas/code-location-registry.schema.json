@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/code-location-registry.schema.json",
+  "title": "Luban CI code-location registry",
+  "description": "The platform `dagster-workspace` ConfigMap payload (workspace.yaml) as exposed by the read surface (FR-S1-033).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["source", "namespace", "code_locations"],
+  "properties": {
+    "source": { "type": "string", "description": "Originating ConfigMap name, e.g. `dagster-workspace`." },
+    "namespace": { "type": "string" },
+    "code_locations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "load_from"],
+        "properties": {
+          "name": { "type": "string" },
+          "load_from": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

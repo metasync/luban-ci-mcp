@@ -1,5 +1,5 @@
 {
-  "catalog_version": "0.1.0",
+  "catalog_version": "0.2.0",
   "tools": [
     {
       "name": "whoami",
@@ -43,6 +43,160 @@
       "result_schema": {
         "type": "object"
       }
+    },
+    {
+      "name": "list_workflow_runs",
+      "kind": "tool",
+      "title": "List workflow runs",
+      "description": "List Argo workflow runs within the caller's tenant scope. History is best-effort: the response echoes the TTL-bounded retention window.",
+      "risk_tier": "read_only",
+      "operation_kind": "k8s_read",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "any",
+      "mutates": [],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cluster": { "type": "string" },
+          "namespace": { "type": "string" },
+          "phase": { "type": "string" },
+          "label_selector": { "type": "string" },
+          "since_hours": { "type": "number" }
+        }
+      },
+      "result_schema": { "$ref": "workflow-summary.schema.json" }
+    },
+    {
+      "name": "get_workflow_run",
+      "kind": "tool",
+      "title": "Get workflow run",
+      "description": "Return a single Argo workflow run by name within the caller's tenant scope.",
+      "risk_tier": "read_only",
+      "operation_kind": "k8s_read",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "any",
+      "mutates": [],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "namespace": { "type": "string" },
+          "cluster": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "workflow-summary.schema.json#/$defs/WorkflowSummary" }
+    },
+    {
+      "name": "list_applications",
+      "kind": "tool",
+      "title": "List applications",
+      "description": "List ArgoCD applications within the caller's tenant scope with sync and health status.",
+      "risk_tier": "read_only",
+      "operation_kind": "k8s_read",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "any",
+      "mutates": [],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cluster": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "application-summary.schema.json" }
+    },
+    {
+      "name": "list_tenants",
+      "kind": "tool",
+      "title": "List tenants",
+      "description": "List Luban tenants (projects) derived from ArgoCD AppProjects, narrowed to the caller's tenant scope.",
+      "risk_tier": "read_only",
+      "operation_kind": "k8s_read",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "any",
+      "mutates": [],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cluster": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "tenant.schema.json" }
+    },
+    {
+      "name": "get_platform_registry",
+      "kind": "tool",
+      "title": "Get platform registry",
+      "description": "Return the gateway `<app>-registry` payload (registered Dagster platforms), discovered via ArgoCD.",
+      "risk_tier": "read_only",
+      "operation_kind": "k8s_read",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "any",
+      "mutates": [],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cluster": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "platform-registry.schema.json" }
+    },
+    {
+      "name": "get_code_location_registry",
+      "kind": "tool",
+      "title": "Get code-location registry",
+      "description": "Return the platform `dagster-workspace` payload (code locations and their load_from entries), discovered via ArgoCD.",
+      "risk_tier": "read_only",
+      "operation_kind": "k8s_read",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "any",
+      "mutates": [],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cluster": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "code-location-registry.schema.json" }
+    },
+    {
+      "name": "get_cluster_config",
+      "kind": "tool",
+      "title": "Get cluster configuration",
+      "description": "Return the reconstructed cluster-scope configuration (luban-config plus app-type ConfigMaps). Explicitly a reconstruction, not a source of truth.",
+      "risk_tier": "read_only",
+      "operation_kind": "k8s_read",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": false,
+      "environment_scope": "none",
+      "mutates": [],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "cluster": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "cluster-config.schema.json" }
     }
   ]
 }

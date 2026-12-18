@@ -1,8 +1,11 @@
-# Least-privilege RBAC for S0.
+# Least-privilege RBAC.
 #
-# The ServiceAccount may only read its own configuration. It CANNOT create or
-# modify Workflows (AC-006). The narrowly-scoped workflow-submit permission is
-# introduced in S2, limited to specific WorkflowTemplates.
+# S0 granted the ServiceAccount only the ability to read its own configuration
+# (namespace Role). S1 adds a read-only ClusterRole so the server can observe
+# workflow runs, the ArgoCD application inventory and tenant namespaces
+# (FR-S1-010). It grants get/list/watch ONLY — never a mutating verb, and never
+# access to `secrets` (Art. V, AC-S1-002). The narrowly-scoped workflow-submit
+# permission is still deferred to S2.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -30,3 +33,37 @@ roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
   name: luban-ci-mcp
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: luban-ci-mcp-read
+  labels:
+    app.kubernetes.io/name: luban-ci-mcp
+rules:
+  - apiGroups: ["argoproj.io"]
+    resources:
+      - workflows
+      - workflowtemplates
+      - clusterworkflowtemplates
+      - applications
+      - appprojects
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["configmaps", "namespaces"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: luban-ci-mcp-read
+  labels:
+    app.kubernetes.io/name: luban-ci-mcp
+subjects:
+  - kind: ServiceAccount
+    name: luban-ci-mcp-sa
+    namespace: luban-ci-mcp
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: luban-ci-mcp-read

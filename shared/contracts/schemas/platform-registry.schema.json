@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/platform-registry.schema.json",
+  "title": "Luban CI platform registry",
+  "description": "The gateway `<app>-registry` ConfigMap payload (registry.json) as exposed by the read surface (FR-S1-032).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["source", "namespace", "platforms"],
+  "properties": {
+    "source": { "type": "string", "description": "Originating ConfigMap name, e.g. `<app>-registry`." },
+    "namespace": { "type": "string" },
+    "platforms": {
+      "type": "array",
+      "description": "Registered Dagster platforms, as recorded by register-platform.",
+      "items": { "type": "object" }
+    }
+  }
+}

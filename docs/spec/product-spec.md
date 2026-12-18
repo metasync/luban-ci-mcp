@@ -114,8 +114,8 @@ Full SDD increments (spec / plan / tasks) are authored per stage under `spec/sta
 | Stage | Scope |
 |---|---|
 | **S0 — Foundations** | Product scaffold, namespace, least-priv ServiceAccount + Role, both transports, Keycloak client registration, config loading, observability/audit skeleton, `Operation` abstraction against a mock backend. |
-| **S1 — Read-only** | Workflow status/history, registries, tenant namespaces, effective config, render-plan. |
-| **S2 — Sandbox writes** | Submit setup workflows + new `register-*` templates; async handles + status. |
+| **S1 — Read-only** | Workflow status/history (best-effort), ArgoCD application inventory, platform & code-location registries, tenant namespaces, cluster-scope config (reconstruction); ArgoCD-based discovery. |
+| **S2 — Sandbox writes** | In-process template `render-plan` (the plan half of plan/apply); submit setup workflows + new `register-*` templates; async handles + status. |
 | **S3 — Governed prod** | Promote→prd, infra verbs, risk tiers + run-time authorization + audit hardening + per-principal identity. |
 | **S4 — Multi-cluster** | Cluster dimension end to end. |
 | **S5 — AIOps integration** | Register behind the AIOps tool-gateway / mcp-broker; delegate policy to `policy-center`. |

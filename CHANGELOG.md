@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## \[Unreleased]
 
+Stage S1 (Read-only) — a governed read/observation surface over a live Luban CI
+cluster. S1 exposes no mutating capability (Art. III, Art. V).
+
+### Added
+
+- **Read capabilities**: `list_workflow_runs`, `get_workflow_run`,
+  `list_applications`, `list_tenants`, `get_platform_registry`,
+  `get_code_location_registry`, and `get_cluster_config` — each a catalog entry
+  with `risk_tier: read_only`, dispatched through the same `Runtime.call()`
+  pipeline as S0 (Art. I, Art. X).
+- **Read-only platform client**: a `PlatformClient` interface backed by an
+  in-cluster `KubernetesPlatformClient` that reads Argo `Workflow` /
+  `Application` / `AppProject` and core `ConfigMap` / `Namespace`, with no
+  caller-supplied cluster or credentials (Art. III, Art. V).
+- **ArgoCD-based discovery**: tenants from `AppProject`s (`<env>-<project>`) and
+  the application/registry inventory from `Application`s (`<env>-<project>-<app>`),
+  resolving registry namespaces from `spec.destination.namespace` plus the shared
+  `gateway` namespace — no caller-supplied namespace and no Luban CI change
+  (Art. VIII).
+- **Server-side tenant isolation**: a `TenantScope` narrows every read to the
+  caller's granted projects, deriving `ci-<slug>` / `<env>-<slug>` namespaces with
+  the dispatcher's slug rule; cross-tenant reads fail closed (Art. I, Art. VIII).
+- **Cluster resolution**: the target cluster is resolved from `luban-config`
+  `cluster_map` and the identity context; a mismatched caller-supplied cluster is
+  rejected as a `scope_violation` (Art. VI, Art. VIII).
+- **Fail-closed error semantics**: distinct, audited codes for
+  `cluster_unreachable`, `rbac_denied`, `not_found`, and `scope_violation`
+  (Art. IX).
+- **Contracts**: JSON Schemas (draft 2020-12) for the workflow summary,
+  application summary, platform registry, code-location registry, tenant, and
+  cluster configuration payloads, with Pydantic models mirroring them and
+  contract tests guarding drift (Art. VII).
+- **Docs**: [docs/architecture/read-surface.md](docs/architecture/read-surface.md),
+  [docs/concepts/tenancy.md](docs/concepts/tenancy.md), and
+  [docs/reference/read-capabilities.md](docs/reference/read-capabilities.md).
+
+### Security
+
+- **Read-only ClusterRole**: `luban-ci-mcp-read` allowlists
+  `argoproj.io/{workflows,workflowtemplates,clusterworkflowtemplates,applications,appprojects}`
+  and `""/{configmaps,namespaces}` with `get`/`list`/`watch` only — no mutating
+  verb on any resource and no access to `secrets` (Art. V, AC-S1-002). The S0
+  namespace Role is retained and unchanged.
+
 ## \[0.1.0] - 2026-12-17
 
 Stage S0 (Foundations) — the first implementation of `luban-ci-mcp`, a governed

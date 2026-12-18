@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/application-summary.schema.json",
+  "title": "Luban CI application inventory",
+  "description": "ArgoCD Applications and their sync/health state (FR-S1-031).",
+  "$ref": "#/$defs/ApplicationInventory",
+  "$defs": {
+    "ApplicationSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "namespace"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "namespace": { "type": "string", "minLength": 1 },
+        "project": { "type": ["string", "null"] },
+        "destination_namespace": { "type": ["string", "null"] },
+        "sync_status": { "type": ["string", "null"] },
+        "health_status": { "type": ["string", "null"] }
+      }
+    },
+    "ApplicationInventory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "items": { "type": "array", "items": { "$ref": "#/$defs/ApplicationSummary" } }
+      }
+    }
+  }
+}
