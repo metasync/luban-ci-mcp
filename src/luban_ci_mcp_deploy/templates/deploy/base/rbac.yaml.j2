@@ -9,7 +9,7 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: luban-ci-mcp
+  name: {{ app }}
 rules:
   - apiGroups: [""]
     resources: ["configmaps"]
@@ -18,20 +18,20 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: luban-ci-mcp
+  name: {{ app }}
 subjects:
   - kind: ServiceAccount
-    name: luban-ci-mcp-sa
-    namespace: luban-ci-mcp
+    name: {{ app }}-sa
+    namespace: {{ app }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: luban-ci-mcp
+  name: {{ app }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: luban-ci-mcp-read
+  name: {{ app }}-read
 rules:
   - apiGroups: ["argoproj.io"]
     resources:
@@ -48,12 +48,12 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: luban-ci-mcp-read
+  name: {{ app }}-read
 subjects:
   - kind: ServiceAccount
-    name: luban-ci-mcp-sa
-    namespace: luban-ci-mcp
+    name: {{ app }}-sa
+    namespace: {{ app }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: luban-ci-mcp-read
+  name: {{ app }}-read

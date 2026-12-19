@@ -5,34 +5,38 @@ resources:
   - namespace.yaml
   - ../../base
 
-namespace: snd-luban-ci-mcp
+namespace: {{ env.namespace }}
 
 patches:
   - path: configmap.yaml
   - target:
       kind: HTTPRoute
-      name: luban-ci-mcp
+      name: {{ app }}
     patch: |-
       - op: replace
         path: /spec/hostnames/0
-        value: "snd-luban-ci-mcp.apps.k8s.orb.local"
+        value: "{{ env.host }}"
   - target:
       kind: RoleBinding
-      name: luban-ci-mcp
+      name: {{ app }}
     patch: |-
       - op: replace
         path: /subjects/0/namespace
-        value: snd-luban-ci-mcp
+        value: "{{ env.namespace }}"
   - target:
       kind: ClusterRoleBinding
-      name: luban-ci-mcp-read
+      name: {{ app }}-read
     patch: |-
       - op: replace
         path: /subjects/0/namespace
-        value: snd-luban-ci-mcp
+        value: "{{ env.namespace }}"
 
 # Kustomize rewrites the image tag here so CI/CD can promote by editing a single
 # overlay (kustomize edit set image ...).
+replicas:
+  - name: {{ app }}-server
+    count: {{ env.replicas }}
+
 images:
-  - name: harbor.luban.metasync.cc/luban-ci/luban-ci-mcp
-    newTag: 0.1.0
+  - name: {{ image_repository }}
+    newTag: {{ env.tag }}

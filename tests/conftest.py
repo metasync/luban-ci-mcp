@@ -29,7 +29,6 @@ from luban_ci_mcp.policies import AllowAllPolicy
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_DIR = REPO_ROOT / "shared" / "contracts" / "schemas"
-DEPLOY_BASE_DIR = REPO_ROOT / "deploy" / "base"
 
 
 class FakePlatformClient:
@@ -105,8 +104,23 @@ def schema_dir() -> Path:
 
 
 @pytest.fixture(scope="session")
-def deploy_base_dir() -> Path:
-    return DEPLOY_BASE_DIR
+def rendered_deploy(tmp_path_factory) -> Path:
+    """Render the committed ``deploy.yaml`` template into a temp tree.
+
+    The deploy manifests are generated (S1.6), so manifest tests assert on the
+    *rendered* output — keeping them in lock-step with ``deploy.yaml`` and the
+    deploy template.
+    """
+    from luban_ci_mcp_deploy.commands import render_tree
+    from luban_ci_mcp_deploy.config import load_config
+
+    config = load_config(str(REPO_ROOT / "deploy.yaml"))
+    return render_tree(config, tmp_path_factory.mktemp("gitops"))
+
+
+@pytest.fixture(scope="session")
+def deploy_base_dir(rendered_deploy: Path) -> Path:
+    return rendered_deploy / "base"
 
 
 @pytest.fixture(scope="session")

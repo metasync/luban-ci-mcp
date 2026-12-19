@@ -42,6 +42,12 @@ cluster. S1 exposes no mutating capability (Art. III, Art. V).
 - **Docs**: [docs/architecture/read-surface.md](docs/architecture/read-surface.md),
   [docs/concepts/tenancy.md](docs/concepts/tenancy.md), and
   [docs/reference/read-capabilities.md](docs/reference/read-capabilities.md).
+- **Deployment generator (`deployer`)** (S1.6): a self-contained CLI
+  (`luban_ci_mcp_deploy`, with no dependency on the server runtime and its own
+  version) renders the GitOps tree from a committed `deploy.yaml` — `init` /
+  `render` / `diff`, deterministic, with `-c/--config`, `-o/--output`, and
+  `-f/--force`. The deploy template (the S1.5 Kustomize skeleton) ships as
+  package data (Art. VII, Art. VIII).
 
 ### Changed
 
@@ -55,6 +61,12 @@ cluster. S1 exposes no mutating capability (Art. III, Art. V).
   the product-suite pattern — `build`, `build-image`, `push-image`, `render`,
   `deploy`, `undeploy`, `verify`, and `argocd-apply` — so `make build`/`make deploy`
   work uniformly across Luban products.
+- **Generated GitOps tree** (S1.6): the committed in-repo `deploy/` tree is
+  replaced by one **generated** from `deploy.yaml` and written into a separate
+  app-gitops working directory (`../luban-ci-mcp-gitops`, overridable with
+  `-o/--output`). The app repo no longer commits or pushes the tree — ArgoCD
+  reconciles the gitops repo, and the CLI performs **no git operations**.
+  `make gitops-init`/`gitops-render`/`gitops-diff` wrap the CLI.
 
 ### Fixed
 

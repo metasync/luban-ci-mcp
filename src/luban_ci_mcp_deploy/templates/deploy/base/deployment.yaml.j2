@@ -1,7 +1,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: luban-ci-mcp-server
+  name: {{ app }}-server
 spec:
   replicas: 1
   # spec.selector and the pod-template labels are injected by the Kustomize
@@ -9,7 +9,7 @@ spec:
   # app.kubernetes.io/part-of), matching the suite's app-GitOps convention.
   template:
     spec:
-      serviceAccountName: luban-ci-mcp-sa
+      serviceAccountName: {{ app }}-sa
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -17,7 +17,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: server
-          image: harbor.luban.metasync.cc/luban-ci/luban-ci-mcp:0.1.0
+          image: {{ image_repository }}:{{ image.tag }}
           imagePullPolicy: IfNotPresent
           args: ["serve", "--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8000"]
           ports:
@@ -25,7 +25,7 @@ spec:
               containerPort: 8000
           envFrom:
             - configMapRef:
-                name: luban-ci-mcp-config
+                name: {{ app }}-config
           env:
             # OIDC settings are supplied by the platform (issuer/JWKS/audience).
             # Optional: absent by default when auth is disabled.

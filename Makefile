@@ -5,7 +5,7 @@ include Makefile.env
 export
 
 .PHONY: help sync lint fmt test build login build-image push-image \
-        render deploy undeploy verify argocd-apply serve
+        gitops-init gitops-render gitops-diff render deploy undeploy verify argocd-apply serve
 
 help: ## Show this help message
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -49,6 +49,15 @@ push-image: ## Build and push the container image
 
 # --- Deployment (GitOps-first: Kustomize overlays, reconciled by ArgoCD) ---
 
+gitops-init: ## Generate the deploy tree into the app-gitops working dir ($(GITOPS_DIR))
+	uv run deployer -c deploy.yaml -o $(GITOPS_DIR) init
+
+gitops-render: ## Re-render the deploy tree in place
+	uv run deployer -c deploy.yaml -o $(GITOPS_DIR) render
+
+gitops-diff: ## Diff the existing deploy tree against a fresh render
+	uv run deployer -c deploy.yaml -o $(GITOPS_DIR) diff
+
 render: ## Render the ENV overlay without touching the cluster
 	kustomize build $(OVERLAY)
 
@@ -68,4 +77,4 @@ verify: ## Assert the ENV overlay is present in the cluster
 	@echo "OK: luban-ci-mcp present in $(NAMESPACE)"
 
 argocd-apply: ## Register the ArgoCD Application for ENV (downloads the GitOps model)
-	kubectl apply -f deploy/argocd/$(ENV)-$(APP_NAME).yaml
+	kubectl apply -f $(DEPLOY_DIR)/argocd/$(ENV)-$(APP_NAME).yaml

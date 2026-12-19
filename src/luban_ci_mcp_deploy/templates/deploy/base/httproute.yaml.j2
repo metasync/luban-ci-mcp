@@ -1,7 +1,7 @@
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: luban-ci-mcp
+  name: {{ app }}
 spec:
   # Routed through the shared Envoy Gateway (luban-bootstrapper). Hostname is
   # overridden per environment by the overlay.
@@ -9,12 +9,12 @@ spec:
     - name: luban-gateway
       namespace: gateway
   hostnames:
-    - "luban-ci-mcp.apps.metasync.cc"
+    - "{{ app }}.apps.metasync.cc"
   rules:
     - matches:
         - path:
             type: PathPrefix
             value: /
       backendRefs:
-        - name: luban-ci-mcp-server
+        - name: {{ app }}-server
           port: 8000

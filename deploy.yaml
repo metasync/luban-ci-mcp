@@ -1,0 +1,57 @@
+# Source of truth for the luban-ci-mcp GitOps deployment.
+#
+# `deployer init` renders the deploy/ tree (base + per-env overlays + ArgoCD
+# Applications) from this file into the app-gitops working directory (see
+# `output` / `-o/--output`). The rendered tree is committed in a separate
+# gitops repo that ArgoCD reconciles — never in this app repo.
+
+apiVersion: luban/v1
+app: luban-ci-mcp
+
+image:
+  registry: harbor.luban.metasync.cc
+  namespace: luban-ci
+  name: luban-ci-mcp
+  tag: "0.1.0"
+
+gitops:
+  repo: https://github.com/metasync/luban-ci-mcp-gitops.git
+  path: deploy
+  revision:
+    snd: develop
+    prd: main
+
+# Where the app-gitops working directory lives. Overridable with -o/--output.
+output: ../luban-ci-mcp-gitops
+
+# Base configuration rendered into the ConfigMap every environment inherits.
+app_config:
+  LUBAN_CI_MCP_TRANSPORT: streamable-http
+  LUBAN_CI_MCP_HOST: 0.0.0.0
+  LUBAN_CI_MCP_PORT: "8000"
+  LUBAN_CI_MCP_HTTP_PATH: /mcp
+  LUBAN_CI_MCP_AUDIT_SINK: stderr
+  LUBAN_CI_MCP_OTEL_SERVICE_NAME: luban-ci-mcp
+  LUBAN_CI_MCP_SCHEMA_DIR: /app/shared/contracts/schemas
+
+environments:
+  snd:
+    namespace: snd-luban-ci-mcp
+    host: snd-luban-ci-mcp.apps.k8s.orb.local
+    tag: "0.1.0"
+    replicas: 1
+    app_config:
+      LUBAN_CI_MCP_OTEL_SERVICE_NAME: luban-ci-mcp-snd
+    sync:
+      automated: true
+      prune: true
+      selfHeal: true
+  prd:
+    namespace: prd-luban-ci-mcp
+    host: luban-ci-mcp.apps.metasync.cc
+    tag: "0.1.0"
+    replicas: 2
+    app_config:
+      LUBAN_CI_MCP_OTEL_SERVICE_NAME: luban-ci-mcp-prd
+    sync:
+      automated: false

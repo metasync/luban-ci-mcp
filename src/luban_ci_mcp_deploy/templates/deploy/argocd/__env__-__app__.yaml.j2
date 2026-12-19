@@ -1,0 +1,28 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ env_name }}-{{ app }}
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: {{ app }}
+    app.kubernetes.io/part-of: luban
+spec:
+  project: {{ env_name }}-{{ app }}
+  source:
+    repoURL: "{{ gitops.repo }}"
+    targetRevision: "{{ gitops.revision[env_name] }}"
+    path: {{ gitops.path }}/overlays/{{ env_name }}
+  destination:
+    server: "https://kubernetes.default.svc"
+    namespace: {{ env.namespace }}
+  # Sandbox auto-syncs (prune + selfHeal) when configured; production is a
+  # manual, reviewed sync.
+  syncPolicy:
+{% if env.sync.automated %}
+    automated:
+      prune: {{ env.sync.prune | lower }}
+      selfHeal: {{ env.sync.selfHeal | lower }}
+{% endif %}
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
