@@ -43,6 +43,27 @@ cluster. S1 exposes no mutating capability (Art. III, Art. V).
   [docs/concepts/tenancy.md](docs/concepts/tenancy.md), and
   [docs/reference/read-capabilities.md](docs/reference/read-capabilities.md).
 
+### Changed
+
+- **GitOps-first deployment**: the raw manifests were replaced by a Kustomize
+  `deploy/` tree — a `deploy/base/` (ServiceAccount, RBAC, ConfigMap, Deployment,
+  Service, HTTPRoute) with `deploy/overlays/{snd,prd}/` per-env overlays and
+  `deploy/argocd/` `Application`s (`snd-luban-ci-mcp` auto-syncs with prune +
+  self-heal; `prd-luban-ci-mcp` is manual). Env scoping is now
+  `<env>-luban-ci-mcp`, aligning the product with the rest of the Luban suite.
+- **Suite-consistent Makefile**: added `Makefile.env` and standardized targets to
+  the product-suite pattern — `build`, `build-image`, `push-image`, `render`,
+  `deploy`, `undeploy`, `verify`, and `argocd-apply` — so `make build`/`make deploy`
+  work uniformly across Luban products.
+
+### Fixed
+
+- **In-cluster client bootstrap**: `KubernetesPlatformClient.from_in_cluster()`
+  called a non-existent `kubernetes.config.load_in_cluster_config`; corrected to
+  `load_incluster_config()`. The defect was caught by the deploy-based smoke test
+  against the `orbstack` cluster — the first time the real in-cluster
+  ServiceAccount path was exercised — and is now guarded by a regression test.
+
 ### Security
 
 - **Read-only ClusterRole**: `luban-ci-mcp-read` allowlists

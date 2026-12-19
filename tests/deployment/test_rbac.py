@@ -28,8 +28,8 @@ READ_GROUP_RESOURCES = {
 }
 
 
-def _documents(manifests_dir: Path) -> list[dict]:
-    text = (manifests_dir / "rbac.yaml").read_text(encoding="utf-8")
+def _documents(deploy_base_dir: Path) -> list[dict]:
+    text = (deploy_base_dir / "rbac.yaml").read_text(encoding="utf-8")
     return [document for document in yaml.safe_load_all(text) if document]
 
 
@@ -38,29 +38,29 @@ def _rule_pairs(rule: dict) -> set[tuple[str, str]]:
     return {(group, resource) for group in groups for resource in rule.get("resources", [])}
 
 
-def test_rbac_ships_the_s0_role_and_a_read_clusterrole(manifests_dir: Path) -> None:
-    kinds = {document["kind"] for document in _documents(manifests_dir)}
+def test_rbac_ships_the_s0_role_and_a_read_clusterrole(deploy_base_dir: Path) -> None:
+    kinds = {document["kind"] for document in _documents(deploy_base_dir)}
     assert {"Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding"} <= kinds
 
 
-def test_s0_namespace_role_is_unchanged(manifests_dir: Path) -> None:
-    role = next(document for document in _documents(manifests_dir) if document["kind"] == "Role")
+def test_s0_namespace_role_is_unchanged(deploy_base_dir: Path) -> None:
+    role = next(document for document in _documents(deploy_base_dir) if document["kind"] == "Role")
     assert role["rules"] == [
         {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get", "list", "watch"]}
     ]
 
 
-def test_clusterrole_allowlists_exactly_the_read_resources(manifests_dir: Path) -> None:
+def test_clusterrole_allowlists_exactly_the_read_resources(deploy_base_dir: Path) -> None:
     cluster_role = next(
-        document for document in _documents(manifests_dir) if document["kind"] == "ClusterRole"
+        document for document in _documents(deploy_base_dir) if document["kind"] == "ClusterRole"
     )
     pairs = {pair for rule in cluster_role["rules"] for pair in _rule_pairs(rule)}
     assert pairs == READ_GROUP_RESOURCES
 
 
-def test_no_rule_grants_a_mutating_verb_or_secret_access(manifests_dir: Path) -> None:
+def test_no_rule_grants_a_mutating_verb_or_secret_access(deploy_base_dir: Path) -> None:
     """AC-S1-002: no mutating verb, no `secrets` access, reads only."""
-    for document in _documents(manifests_dir):
+    for document in _documents(deploy_base_dir):
         if document["kind"] not in {"Role", "ClusterRole"}:
             continue
         for rule in document["rules"]:
@@ -71,8 +71,8 @@ def test_no_rule_grants_a_mutating_verb_or_secret_access(manifests_dir: Path) ->
             assert verbs <= READ_ONLY_VERBS, f"rule grants non-read verbs: {rule}"
 
 
-def test_bindings_target_the_dedicated_service_account(manifests_dir: Path) -> None:
-    for document in _documents(manifests_dir):
+def test_bindings_target_the_dedicated_service_account(deploy_base_dir: Path) -> None:
+    for document in _documents(deploy_base_dir):
         if document["kind"] not in {"RoleBinding", "ClusterRoleBinding"}:
             continue
         assert any(

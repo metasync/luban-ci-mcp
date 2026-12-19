@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: prd-luban-ci-mcp
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: luban-ci-mcp
+    app.kubernetes.io/part-of: luban
+spec:
+  project: prd-luban-ci-mcp
+  source:
+    repoURL: "https://github.com/metasync/luban-ci-mcp.git"
+    targetRevision: "main"
+    path: deploy/overlays/prd
+  destination:
+    server: "https://kubernetes.default.svc"
+    namespace: prd-luban-ci-mcp
+  # Production never auto-syncs; promotion is an explicit, reviewed sync.
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

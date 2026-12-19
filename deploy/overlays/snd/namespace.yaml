@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: snd-luban-ci-mcp
+  labels:
+    app.kubernetes.io/name: luban-ci-mcp
+    app.kubernetes.io/part-of: luban

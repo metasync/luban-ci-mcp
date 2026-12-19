@@ -123,7 +123,7 @@ class KubernetesPlatformClient:
         from kubernetes import client
         from kubernetes import config as k8s_config
 
-        k8s_config.load_in_cluster_config()
+        k8s_config.load_incluster_config()
         return cls(
             core_api=client.CoreV1Api(),
             custom_api=client.CustomObjectsApi(),

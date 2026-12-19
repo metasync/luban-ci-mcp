@@ -29,7 +29,7 @@ from luban_ci_mcp.policies import AllowAllPolicy
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_DIR = REPO_ROOT / "shared" / "contracts" / "schemas"
-MANIFESTS_DIR = REPO_ROOT / "manifests"
+DEPLOY_BASE_DIR = REPO_ROOT / "deploy" / "base"
 
 
 class FakePlatformClient:
@@ -105,8 +105,8 @@ def schema_dir() -> Path:
 
 
 @pytest.fixture(scope="session")
-def manifests_dir() -> Path:
-    return MANIFESTS_DIR
+def deploy_base_dir() -> Path:
+    return DEPLOY_BASE_DIR
 
 
 @pytest.fixture(scope="session")

@@ -1,10 +1,16 @@
-.PHONY: help sync lint fmt test build image deploy undeploy serve
+# luban-ci-mcp Makefile
+#
+# Load configuration — same include/export pattern as the rest of the suite.
+include Makefile.env
+export
 
-IMAGE ?= luban-ci-mcp:0.1.0
-NAMESPACE ?= luban-ci-mcp
+.PHONY: help sync lint fmt test build login build-image push-image \
+        render deploy undeploy verify argocd-apply serve
 
-help:
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "%-12s %s\n", $$1, $$2}'
+help: ## Show this help message
+	@grep -hE '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-14s\033[0m %s\n", $$1, $$2}'
+
+# --- Development ---
 
 sync: ## Install/refresh dependencies
 	uv sync
@@ -18,18 +24,48 @@ fmt: ## Format the code
 test: ## Run the test suite
 	uv run pytest -q
 
-build: ## Build the wheel/sdist
+build: ## Build the Python wheel/sdist
 	uv build
 
-image: ## Build the container image
-	docker build -t $(IMAGE) .
-
-deploy: ## Apply manifests (namespace first, then the rest)
-	kubectl apply -f manifests/namespace.yaml
-	kubectl apply -f manifests/
-
-undeploy: ## Delete manifests
-	kubectl delete -f manifests/ --ignore-not-found
-
-serve: ## Run the server locally over HTTP
+serve: ## Run the server locally over Streamable HTTP
 	uv run luban-ci-mcp-server serve --transport streamable-http
+
+# --- Container image ---
+
+login: ## Log in to the image registry
+	@if [ -n "$$REGISTRY_USERNAME" ] && [ -n "$$REGISTRY_PASSWORD" ]; then \
+		printf '%s' "$$REGISTRY_PASSWORD" | docker login -u "$$REGISTRY_USERNAME" --password-stdin $(REGISTRY_SERVER); \
+	else \
+		echo "Registry credentials not set; relying on existing docker credentials"; \
+	fi
+
+build-image: ## Build the container image ($(IMAGE))
+	docker build --platform $(PLATFORM) -t $(IMAGE) .
+
+push-image: ## Build and push the container image
+	@$(MAKE) build-image
+	@$(MAKE) login
+	docker push $(IMAGE)
+
+# --- Deployment (GitOps-first: Kustomize overlays, reconciled by ArgoCD) ---
+
+render: ## Render the ENV overlay without touching the cluster
+	kustomize build $(OVERLAY)
+
+deploy: ## Apply the ENV overlay to the cluster (dev/bootstrap; ArgoCD syncs the rest)
+	kustomize build $(OVERLAY) | kubectl apply -f -
+
+undeploy: ## Delete the ENV overlay from the cluster
+	kustomize build $(OVERLAY) | kubectl delete --ignore-not-found -f -
+
+verify: ## Assert the ENV overlay is present in the cluster
+	@kubectl -n $(NAMESPACE) get deploy luban-ci-mcp-server >/dev/null
+	@kubectl -n $(NAMESPACE) get svc luban-ci-mcp-server >/dev/null
+	@kubectl -n $(NAMESPACE) get sa luban-ci-mcp-sa >/dev/null
+	@kubectl -n $(NAMESPACE) get configmap luban-ci-mcp-config >/dev/null
+	@kubectl -n $(NAMESPACE) get httproute luban-ci-mcp >/dev/null
+	@kubectl get clusterrole luban-ci-mcp-read >/dev/null
+	@echo "OK: luban-ci-mcp present in $(NAMESPACE)"
+
+argocd-apply: ## Register the ArgoCD Application for ENV (downloads the GitOps model)
+	kubectl apply -f deploy/argocd/$(ENV)-$(APP_NAME).yaml

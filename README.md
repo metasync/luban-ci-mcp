@@ -4,7 +4,7 @@ A governed [Model Context Protocol](https://modelcontextprotocol.io) server that
 
 - **Repository / product name:** `luban-ci-mcp`
 - **Deployed service name:** `luban-ci-mcp-server`
-- **Status:** S0 (Foundations) **verified** — all 31 tasks done; the server deploys and reports ready in a cluster ([S0 tasks](docs/spec/stages/s0-foundations.tasks.md)). S1 (Read-only) is **implemented** — all 30 tasks done; live acceptance passed all seven read surfaces against the `orbstack` dev cluster ([S1 tasks](docs/spec/stages/s1-read-only.tasks.md)).
+- **Status:** S0 (Foundations) **verified** — all 31 tasks done; the server deploys and reports ready in a cluster ([S0 tasks](docs/spec/stages/s0-foundations.tasks.md)). S1 (Read-only) is **implemented** — all 30 tasks done; live acceptance passed all seven read surfaces against the `orbstack` dev cluster ([S1 tasks](docs/spec/stages/s1-read-only.tasks.md)). Deployment is **GitOps-first** (Kustomize overlays reconciled by ArgoCD) and verified in-cluster on `orbstack` via a deploy-based smoke.
 
 ## What it is
 
@@ -22,6 +22,10 @@ It does **not** provision resources, mutate Git repositories, or re-implement or
 
 ```
 luban-ci-mcp/
+├── deploy/                   # GitOps-first Kubernetes deployment
+│   ├── base/                 # Kustomize base (ServiceAccount, RBAC, ConfigMap, Deployment, Service, HTTPRoute)
+│   ├── overlays/{snd,prd}/   # per-env overlays (namespace, hostname, image tag, replicas)
+│   └── argocd/               # ArgoCD Applications (snd auto-sync; prd manual)
 ├── docs/                     # design docs + SDD specifications
 │   ├── architecture/         # system design, operation lifecycle, backend boundary
 │   ├── concepts/             # governed surface, risk tiers, identity & tenancy
@@ -39,6 +43,30 @@ luban-ci-mcp/
 1. [docs/spec/constitution.md](docs/spec/constitution.md) — the non-negotiable principles every stage must honor.
 2. [docs/spec/product-spec.md](docs/spec/product-spec.md) — scope, consumers, boundaries, architecture, and delivery stages.
 3. [shared/contracts/schemas/](shared/contracts/schemas/) — the machine-readable contracts that back the spec.
+
+## Deployment (GitOps-first)
+
+Deployment follows the same model as the rest of the Luban product suite: Kustomize
+overlays in this repo, reconciled by ArgoCD. ArgoCD `Application`s (`deploy/argocd/`)
+point at `deploy/overlays/<env>`; `snd` auto-syncs (prune + self-heal) while `prd` is
+manual. The overlay sets the namespace (`<env>-luban-ci-mcp`), the HTTPRoute hostname,
+the image tag, and replicas.
+
+`make` targets are consistent across the suite (`build`/`build-image`/`push-image`/
+`render`/`deploy`/`verify`/`argocd-apply`), driven by [Makefile.env](Makefile.env):
+
+```sh
+make build-image PLATFORM=linux/arm64   # docker build -t $(IMAGE)
+make render ENV=snd                     # kustomize build deploy/overlays/snd
+make deploy ENV=snd                     # kubectl apply the rendered overlay (bootstrap/dev)
+make verify ENV=snd                     # assert the ENV resources exist
+make argocd-apply ENV=snd               # register the ArgoCD Application
+```
+
+| Env | Namespace | HTTPRoute host | ArgoCD sync |
+|---|---|---|---|
+| `snd` | `snd-luban-ci-mcp` | `snd-luban-ci-mcp.apps.k8s.orb.local` | automated (prune + self-heal) |
+| `prd` | `prd-luban-ci-mcp` | `luban-ci-mcp.apps.metasync.cc` | manual |
 
 ## Relationship to neighbouring products
 

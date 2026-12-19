@@ -119,3 +119,27 @@ def test_read_errors_are_mapped_by_status(status: int | None, expected: type) ->
 
     with pytest.raises(expected):
         _client(core).get_configmap("luban-ci", "luban-config")
+
+
+# -- in-cluster construction -------------------------------------------------
+
+
+def test_from_in_cluster_uses_the_kubernetes_incluster_loader(monkeypatch) -> None:
+    """Regression: ``from_in_cluster`` must call ``load_incluster_config``.
+
+    The earlier ``load_in_cluster_config`` typo only surfaced on a real deploy,
+    because the acceptance harness injected an already-built client.
+    """
+    from kubernetes import client as k8s_client
+    from kubernetes import config as k8s_config
+
+    loaded: list[str] = []
+    monkeypatch.setattr(k8s_config, "load_incluster_config", lambda: loaded.append("loaded"))
+    monkeypatch.setattr(k8s_client, "CoreV1Api", lambda: "core")
+    monkeypatch.setattr(k8s_client, "CustomObjectsApi", lambda: "custom")
+
+    client = KubernetesPlatformClient.from_in_cluster()
+
+    assert loaded == ["loaded"]
+    assert client._core == "core"
+    assert client._custom == "custom"

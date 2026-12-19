@@ -52,7 +52,7 @@ luban-ci-mcp/
 │   ├── observability/
 │   ├── transports/
 │   └── capabilities/
-├── manifests/            # namespace, serviceaccount, rbac, deployment, service, configmap
+├── deploy/               # Kustomize base + snd/prd overlays; ArgoCD Applications
 ├── tests/
 ├── Dockerfile
 ├── Makefile
@@ -69,11 +69,11 @@ luban-ci-mcp/
 
 ## 6. Deployment
 
-- `manifests/` holds raw Kubernetes YAML applied via Makefile targets.
+- `deploy/` holds the Kustomize base plus `overlays/{snd,prd}/`, applied via Makefile targets.
 - Namespace `luban-ci-mcp`; ServiceAccount `luban-ci-mcp-sa` with a Role granting only ConfigMap reads in S0 (FR-S0-011).
 - Pod security: run as non-root, read-only root filesystem, `seccompProfile: RuntimeDefault`.
 - A `ConfigMap` carries non-secret server settings; secrets (JWKS URL, client config) via Secret.
-- A GitOps overlay (ArgoCD) is deferred to a later stage; S0 applies manifests directly.
+- A GitOps overlay (ArgoCD) was deferred at S0 and landed after it (`deploy/overlays/`, `deploy/argocd/`); the base remains directly applyable for bootstrap/dev.
 
 ## 7. Security
 
