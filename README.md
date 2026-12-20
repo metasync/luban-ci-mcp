@@ -49,7 +49,9 @@ Kustomize tree reconciled by ArgoCD. The tree is **generated**, not hand-written
 CLI renders it into a **separate app-gitops working directory**
 (`../luban-ci-mcp-gitops`, overridable with `-o/--output`). That directory is
 tracked in its own gitops repo — ArgoCD reconciles *it*, and the app repo never
-commits or pushes the generated tree.
+commits or pushes the generated tree. For the full command/flag reference, the
+generated tree layout, and every `deploy.yaml` field, see the
+[Deployer guide](docs/guides/deployer.md).
 
 ```sh
 make gitops-init                       # render the tree into $(GITOPS_DIR)

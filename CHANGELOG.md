@@ -47,7 +47,9 @@ cluster. S1 exposes no mutating capability (Art. III, Art. V).
   version) renders the GitOps tree from a committed `deploy.yaml` — `init` /
   `render` / `diff`, deterministic, with `-c/--config`, `-o/--output`, and
   `-f/--force`. The deploy template (the S1.5 Kustomize skeleton) ships as
-  package data (Art. VII, Art. VIII).
+  package data (Art. VII, Art. VIII). See the
+  [Deployer guide](docs/guides/deployer.md) for usage and the `deploy.yaml`
+  reference.
 
 ### Changed
 
