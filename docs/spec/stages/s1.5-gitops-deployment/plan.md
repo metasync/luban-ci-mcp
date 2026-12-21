@@ -2,7 +2,7 @@
 
 - **Version:** 0.1.0
 - **Stage:** S1.5
-- **Spec:** [s1.5-gitops-deployment.spec.md](s1.5-gitops-deployment.spec.md)
+- **Spec:** [S1.5 spec](spec.md)
 - **Status:** Verified
 
 ## 1. Approach
@@ -98,7 +98,7 @@ deploy/
 2. Add `Makefile.env`; rewrite the `Makefile` to the suite pattern.
 3. Move `manifests/` → `deploy/base/`; update tests; delete the old tree.
 4. `make deploy ENV=snd` to orbstack; run the deploy-based smoke; fix + regression-test anything it surfaces.
-5. Update docs (`README`, `CHANGELOG`, prior stage artifacts) and flip the stage status per the [status convention](../../README.md#status-tracking).
+5. Update docs (`README`, `CHANGELOG`, prior stage artifacts) and flip the stage status per the [status convention](../../../README.md#status-tracking).
 
 ## 6. Risks & mitigations
 

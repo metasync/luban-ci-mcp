@@ -20,6 +20,7 @@ from .identity import KeycloakTokenVerifier, build_identity_context
 logger = logging.getLogger(__name__)
 
 WHOAMI_URI = "luban://whoami"
+PLATFORM_STATUS_URI = "luban://platform/status"
 
 
 def _arguments(**values: Any) -> dict[str, Any]:
@@ -34,7 +35,7 @@ def _dev_identity(settings: Settings) -> IdentityContext:
         kind="service",
         display_name="local development",
         auth_method="oidc",
-        roles=["local"],
+        roles=list(settings.default_roles),
         tenant_grants=list(settings.default_tenants),
         environments=list(settings.default_environments),
         clusters=list(settings.default_clusters),
@@ -88,6 +89,24 @@ def build_server(settings: Settings, *, runtime: Runtime | None = None) -> MCPSe
     async def whoami() -> str:
         identity = _current_identity(settings)
         payload = await runtime.call("whoami", identity, {})
+        return json.dumps(payload["result"], sort_keys=True)
+
+    # -- S3 readiness resource (FR-S3-010/012) ---------------------------
+    # The resource and the tool share one handler, so they can never disagree.
+
+    @server.resource(
+        PLATFORM_STATUS_URI,
+        name="platform_status",
+        title="Platform status",
+        description=(
+            "Whether the Luban platform infrastructure is bootstrapped, and how "
+            "that was resolved."
+        ),
+        mime_type="application/json",
+    )
+    async def platform_status_resource() -> str:
+        identity = _current_identity(settings)
+        payload = await runtime.call("platform_status", identity, {})
         return json.dumps(payload["result"], sort_keys=True)
 
     @server.tool(
@@ -214,6 +233,421 @@ def build_server(settings: Settings, *, runtime: Runtime | None = None) -> MCPSe
     async def get_cluster_config(cluster: str | None = None) -> dict:
         identity = _current_identity(settings)
         return await runtime.call("get_cluster_config", identity, _arguments(cluster=cluster))
+
+    @server.tool(
+        name="platform_status",
+        title="Platform status",
+        description=(
+            "Report whether the Luban platform infrastructure is bootstrapped, "
+            "resolved server-side from a status marker or workflow history. Never "
+            "silently 'true': the source and confidence are reported."
+        ),
+    )
+    async def platform_status() -> dict:
+        identity = _current_identity(settings)
+        return await runtime.call("platform_status", identity, {})
+
+    # -- S2 sandbox write surface (FR-S2-030 … FR-S2-041) ----------------
+    # Every write is dispatched through the same Runtime.call() pipeline (Art. I)
+    # and returns an asynchronous Operation. The target namespace and cluster are
+    # resolved server-side; the caller supplies only bounded business parameters.
+
+    async def _invoke_write(
+        name: str,
+        *,
+        project: str | None = None,
+        environment: str | None = None,
+        cluster: str | None = None,
+        dry_run: bool = False,
+        idempotency_key: str | None = None,
+        **params: Any,
+    ) -> dict:
+        identity = _current_identity(settings)
+        target = {
+            key: value
+            for key, value in (
+                ("project", project),
+                ("environment", environment),
+                ("cluster", cluster),
+            )
+            if value is not None
+        }
+        arguments: dict[str, Any] = {key: value for key, value in params.items() if value is not None}
+        if target:
+            arguments["target"] = target
+        if dry_run:
+            arguments["dry_run"] = True
+        if idempotency_key is not None:
+            arguments["idempotency_key"] = idempotency_key
+        return await runtime.call(name, identity, arguments)
+
+    @server.tool(
+        name="render_plan",
+        title="Render plan",
+        description=(
+            "Return the exact workflow a submit capability would run (template, "
+            "namespace, parameters, attribution labels) without mutating anything. "
+            "In-process and deterministic; the 'plan' half of plan/apply."
+        ),
+    )
+    async def render_plan(
+        tool: str,
+        project: str | None = None,
+        project_name: str | None = None,
+        environment: str | None = None,
+        cluster: str | None = None,
+        app_name: str | None = None,
+        environments: list[str] | None = None,
+        git_organization: str | None = None,
+        git_provider: str | None = None,
+        admin_group: str | None = None,
+        developer_group: str | None = None,
+        registry_visibility: str | None = None,
+        setup_source_repo: str | None = None,
+        register_in_gateway: str | None = None,
+        dagster_platform_project: str | None = None,
+        dagster_platform_app: str | None = None,
+        dagster_gateway_project: str | None = None,
+        dagster_gateway_app: str | None = None,
+        platform_access_groups: str | None = None,
+        default_env: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        return await _invoke_write(
+            "render_plan",
+            project=project,
+            environment=environment,
+            cluster=cluster,
+            idempotency_key=idempotency_key,
+            tool=tool,
+            project_name=project_name,
+            app_name=app_name,
+            environments=environments,
+            git_organization=git_organization,
+            git_provider=git_provider,
+            admin_group=admin_group,
+            developer_group=developer_group,
+            registry_visibility=registry_visibility,
+            setup_source_repo=setup_source_repo,
+            register_in_gateway=register_in_gateway,
+            dagster_platform_project=dagster_platform_project,
+            dagster_platform_app=dagster_platform_app,
+            dagster_gateway_project=dagster_gateway_project,
+            dagster_gateway_app=dagster_gateway_app,
+            platform_access_groups=platform_access_groups,
+            default_env=default_env,
+        )
+
+    @server.tool(
+        name="bootstrap_platform",
+        title="Bootstrap platform",
+        description=(
+            "Submit the org-scoped platform bring-up workflow (init-ci-repo, "
+            "init-cd-repo, write-status-marker) that creates the shared "
+            "infra-ci/infra-cd repositories and writes the platform-status marker. "
+            "One-time per organization and idempotent; requires the platform:admin "
+            "scope. Returns an Operation."
+        ),
+    )
+    async def bootstrap_platform(
+        git_organization: str | None = None,
+        git_provider: str | None = None,
+        project_name: str | None = None,
+        dry_run: bool = False,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        return await _invoke_write(
+            "bootstrap_platform",
+            dry_run=dry_run,
+            idempotency_key=idempotency_key,
+            git_organization=git_organization,
+            git_provider=git_provider,
+            project_name=project_name,
+        )
+
+    @server.tool(
+        name="setup_project",
+        title="Set up project",
+        description=(
+            "Submit the project-setup workflow (Git repo, Harbor project, CI infra, "
+            "ArgoCD project, namespaces). Returns an Operation."
+        ),
+    )
+    async def setup_project(
+        project: str,
+        environments: list[str] | None = None,
+        environment: str | None = None,
+        git_organization: str | None = None,
+        git_provider: str | None = None,
+        admin_group: str | None = None,
+        developer_group: str | None = None,
+        registry_visibility: str | None = None,
+        cluster: str | None = None,
+        dry_run: bool = False,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        return await _invoke_write(
+            "setup_project",
+            project=project,
+            environment=environment,
+            cluster=cluster,
+            dry_run=dry_run,
+            idempotency_key=idempotency_key,
+            environments=environments,
+            git_organization=git_organization,
+            git_provider=git_provider,
+            admin_group=admin_group,
+            developer_group=developer_group,
+            registry_visibility=registry_visibility,
+        )
+
+    @server.tool(
+        name="setup_python_app",
+        title="Set up Python application",
+        description=(
+            "Submit the Python-application setup workflow (GitOps repo, ArgoCD app, "
+            "source repo). Returns an Operation."
+        ),
+    )
+    async def setup_python_app(
+        project: str,
+        app_name: str,
+        environment: str | None = None,
+        git_organization: str | None = None,
+        git_provider: str | None = None,
+        setup_source_repo: str | None = None,
+        cluster: str | None = None,
+        dry_run: bool = False,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        return await _invoke_write(
+            "setup_python_app",
+            project=project,
+            environment=environment,
+            cluster=cluster,
+            dry_run=dry_run,
+            idempotency_key=idempotency_key,
+            app_name=app_name,
+            git_organization=git_organization,
+            git_provider=git_provider,
+            setup_source_repo=setup_source_repo,
+        )
+
+    @server.tool(
+        name="setup_dagster_platform",
+        title="Set up Dagster platform",
+        description=(
+            "Submit the Dagster-platform setup workflow (GitOps repo, protected auth, "
+            "ArgoCD app, optional gateway registration). Returns an Operation."
+        ),
+    )
+    async def setup_dagster_platform(
+        project: str,
+        app_name: str | None = None,
+        environment: str | None = None,
+        git_organization: str | None = None,
+        git_provider: str | None = None,
+        setup_source_repo: str | None = None,
+        register_in_gateway: str | None = None,
+        dagster_gateway_project: str | None = None,
+        dagster_gateway_app: str | None = None,
+        platform_access_groups: str | None = None,
+        cluster: str | None = None,
+        dry_run: bool = False,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        return await _invoke_write(
+            "setup_dagster_platform",
+            project=project,
+            environment=environment,
+            cluster=cluster,
+            dry_run=dry_run,
+            idempotency_key=idempotency_key,
+            app_name=app_name,
+            git_organization=git_organization,
+            git_provider=git_provider,
+            setup_source_repo=setup_source_repo,
+            register_in_gateway=register_in_gateway,
+            dagster_gateway_project=dagster_gateway_project,
+            dagster_gateway_app=dagster_gateway_app,
+            platform_access_groups=platform_access_groups,
+        )
+
+    @server.tool(
+        name="setup_dagster_gateway",
+        title="Set up Dagster gateway",
+        description=(
+            "Submit the Dagster-gateway setup workflow (GitOps repo, protected auth, "
+            "ArgoCD app). Returns an Operation."
+        ),
+    )
+    async def setup_dagster_gateway(
+        project: str,
+        app_name: str | None = None,
+        environment: str | None = None,
+        git_organization: str | None = None,
+        git_provider: str | None = None,
+        cluster: str | None = None,
+        dry_run: bool = False,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        return await _invoke_write(
+            "setup_dagster_gateway",
+            project=project,
+            environment=environment,
+            cluster=cluster,
+            dry_run=dry_run,
+            idempotency_key=idempotency_key,
+            app_name=app_name,
+            git_organization=git_organization,
+            git_provider=git_provider,
+        )
+
+    @server.tool(
+        name="setup_dagster_code_location",
+        title="Set up Dagster code location",
+        description=(
+            "Submit the Dagster code-location setup workflow (GitOps repo, ArgoCD app, "
+            "code-location registration). Returns an Operation."
+        ),
+    )
+    async def setup_dagster_code_location(
+        project: str,
+        app_name: str,
+        environment: str | None = None,
+        git_organization: str | None = None,
+        git_provider: str | None = None,
+        setup_source_repo: str | None = None,
+        dagster_platform_project: str | None = None,
+        dagster_platform_app: str | None = None,
+        cluster: str | None = None,
+        dry_run: bool = False,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        return await _invoke_write(
+            "setup_dagster_code_location",
+            project=project,
+            environment=environment,
+            cluster=cluster,
+            dry_run=dry_run,
+            idempotency_key=idempotency_key,
+            app_name=app_name,
+            git_organization=git_organization,
+            git_provider=git_provider,
+            setup_source_repo=setup_source_repo,
+            dagster_platform_project=dagster_platform_project,
+            dagster_platform_app=dagster_platform_app,
+        )
+
+    @server.tool(
+        name="setup_dagster_dbt_code_location",
+        title="Set up dbt/StarRocks code location",
+        description=(
+            "Submit the dbt/StarRocks code-location setup workflow (GitOps repo, ArgoCD "
+            "app, code-location registration, dbt target). Returns an Operation."
+        ),
+    )
+    async def setup_dagster_dbt_code_location(
+        project: str,
+        app_name: str,
+        environment: str | None = None,
+        git_organization: str | None = None,
+        git_provider: str | None = None,
+        setup_source_repo: str | None = None,
+        default_env: str | None = None,
+        dagster_platform_project: str | None = None,
+        dagster_platform_app: str | None = None,
+        cluster: str | None = None,
+        dry_run: bool = False,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        return await _invoke_write(
+            "setup_dagster_dbt_code_location",
+            project=project,
+            environment=environment,
+            cluster=cluster,
+            dry_run=dry_run,
+            idempotency_key=idempotency_key,
+            app_name=app_name,
+            git_organization=git_organization,
+            git_provider=git_provider,
+            setup_source_repo=setup_source_repo,
+            default_env=default_env,
+            dagster_platform_project=dagster_platform_project,
+            dagster_platform_app=dagster_platform_app,
+        )
+
+    @server.tool(
+        name="register_location",
+        title="Register code location",
+        description=(
+            "Submit the thin register-location workflow to (re-)register a Dagster code "
+            "location with its platform. The Git mutation happens inside the workflow; "
+            "the server never shells out. Returns an Operation."
+        ),
+    )
+    async def register_location(
+        project: str,
+        app_name: str,
+        environment: str | None = None,
+        git_organization: str | None = None,
+        git_provider: str | None = None,
+        dagster_platform_project: str | None = None,
+        dagster_platform_app: str | None = None,
+        cluster: str | None = None,
+        dry_run: bool = False,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        return await _invoke_write(
+            "register_location",
+            project=project,
+            environment=environment,
+            cluster=cluster,
+            dry_run=dry_run,
+            idempotency_key=idempotency_key,
+            app_name=app_name,
+            git_organization=git_organization,
+            git_provider=git_provider,
+            dagster_platform_project=dagster_platform_project,
+            dagster_platform_app=dagster_platform_app,
+        )
+
+    @server.tool(
+        name="register_platform",
+        title="Register platform",
+        description=(
+            "Submit the thin register-platform workflow to register a Dagster platform "
+            "with the gateway. The Git mutation happens inside the workflow; the server "
+            "never shells out. Returns an Operation."
+        ),
+    )
+    async def register_platform(
+        project: str,
+        app_name: str | None = None,
+        environment: str | None = None,
+        git_organization: str | None = None,
+        git_provider: str | None = None,
+        dagster_gateway_project: str | None = None,
+        dagster_gateway_app: str | None = None,
+        platform_access_groups: str | None = None,
+        cluster: str | None = None,
+        dry_run: bool = False,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        return await _invoke_write(
+            "register_platform",
+            project=project,
+            environment=environment,
+            cluster=cluster,
+            dry_run=dry_run,
+            idempotency_key=idempotency_key,
+            app_name=app_name,
+            git_organization=git_organization,
+            git_provider=git_provider,
+            dagster_gateway_project=dagster_gateway_project,
+            dagster_gateway_app=dagster_gateway_app,
+            platform_access_groups=platform_access_groups,
+        )
 
     @server.custom_route("/healthz", methods=["GET"])
     async def healthz(request: Request) -> JSONResponse:  # noqa: ARG001

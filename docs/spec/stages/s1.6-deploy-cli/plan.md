@@ -2,7 +2,7 @@
 
 - **Version:** 0.1.0
 - **Stage:** S1.6
-- **Spec:** [s1.6-deploy-cli.spec.md](s1.6-deploy-cli.spec.md)
+- **Spec:** [S1.6 spec](spec.md)
 - **Status:** Verified
 
 ## 1. Approach
@@ -130,7 +130,7 @@ The template is committed as **part of the app code** inside the sub-package, so
 2. Port the S1.5 tree into `templates/deploy/`; implement `render`/`init`/`diff`.
 3. Wire the `Makefile` `gitops-*` targets; remove the committed root `deploy/`.
 4. Verify: render → `kustomize build`; `init`/`diff`/`-f`.
-5. Docs + `CHANGELOG`; flip the stage status per the [status convention](../../README.md#status-tracking).
+5. Docs + `CHANGELOG`; flip the stage status per the [status convention](../../../README.md#status-tracking).
 
 ## 6. Risks & mitigations
 

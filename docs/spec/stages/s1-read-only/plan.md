@@ -2,7 +2,7 @@
 
 - **Version:** 0.1.0
 - **Stage:** S1
-- **Spec:** [s1-read-only.spec.md](s1-read-only.spec.md)
+- **Spec:** [S1 spec](spec.md)
 - **Status:** Implemented
 
 ## 1. Approach
@@ -90,7 +90,7 @@ Distinct, audited, fail-closed errors for: cluster unreachable, RBAC denied, not
 
 1. Add the ClusterRole + ClusterRoleBinding manifests.
 2. Extend the read client and register capabilities; `make deploy`.
-3. Verify reads against the live cluster; flip S1 tasks and stage status (Proposed → Implemented → Verified) per the [status convention](../../README.md#status-tracking).
+3. Verify reads against the live cluster; flip S1 tasks and stage status (Proposed → Implemented → Verified) per the [status convention](../../../README.md#status-tracking).
 
 ## 6. Risks & mitigations
 

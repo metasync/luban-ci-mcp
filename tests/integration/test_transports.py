@@ -273,3 +273,40 @@ async def test_read_emits_exactly_one_audit_event_and_one_span(
     assert {event["trace_id"] for event in events} == {
         format(span.get_span_context().trace_id, "032x") for span in spans
     }
+
+
+async def test_write_plan_is_identical_over_both_transports(
+    make_runtime, settings: Settings, validate, schemas: dict[str, dict], fake_platform
+) -> None:
+    """AC-S2-010: the plan/apply surface is identical on both transports."""
+    server = build_server(settings, runtime=make_runtime(platform=fake_platform()))
+
+    async with _in_memory_session(server) as session:
+        plan_memory = await _call_tool(session, "render_plan", {"tool": "setup_project", "project": "demo"})
+        dry_memory = await _call_tool(session, "setup_project", {"project": "demo", "dry_run": True})
+
+    async with _http_endpoint(server) as url:
+        async with _http_session(url) as session:
+            plan_http = await _call_tool(session, "render_plan", {"tool": "setup_project", "project": "demo"})
+            dry_http = await _call_tool(session, "setup_project", {"project": "demo", "dry_run": True})
+
+    assert plan_memory == plan_http
+    assert dry_memory == dry_http
+    assert dry_memory["result"] == plan_memory["result"]
+    validate(plan_memory["result"], schemas["render-plan.schema.json"])
+
+
+async def test_submit_over_http_returns_a_schema_valid_operation(
+    make_runtime, settings: Settings, validate, schemas: dict[str, dict], bootstrapped_platform
+) -> None:
+    """AC-S2-001/009: a submitted plan returns an Operation that validates."""
+    server = build_server(settings, runtime=make_runtime(platform=bootstrapped_platform()))
+
+    async with _http_endpoint(server) as url:
+        async with _http_session(url) as session:
+            result = await _call_tool(session, "setup_project", {"project": "demo"})
+
+    assert result["accepted"] is True
+    assert result["result"]["phase"] == "submitted"
+    validate(result["result"], schemas["operation.schema.json"])
+

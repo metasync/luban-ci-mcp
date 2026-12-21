@@ -34,6 +34,7 @@ from .discovery import (
     registry_namespace_candidates,
 )
 from .platform import PlatformClient, PlatformError, TargetNotFound, TargetRejected, resolve_cluster
+from .readiness import platform_status
 from .tenancy import TenantScope, project_to_namespaces
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -303,6 +304,7 @@ READ_HANDLERS: dict[str, Any] = {
     "get_platform_registry": get_platform_registry,
     "get_code_location_registry": get_code_location_registry,
     "get_cluster_config": get_cluster_config,
+    "platform_status": platform_status,
 }
 
 __all__ = ["READ_HANDLERS", "PlatformError"]

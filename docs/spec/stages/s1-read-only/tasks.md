@@ -1,13 +1,13 @@
 # Tasks — S1 Read-only
 
 - **Stage:** S1
-- **Spec:** [s1-read-only.spec.md](s1-read-only.spec.md)
-- **Plan:** [s1-read-only.plan.md](s1-read-only.plan.md)
+- **Spec:** [S1 spec](spec.md)
+- **Plan:** [S1 plan](plan.md)
 - **Status:** Implemented
 
 Every task references the requirement(s) it satisfies. A task is done only when its "Done when" condition holds.
 
-Status markers: ⬜ todo · 🚧 doing · ✅ done (see [Status tracking](../../README.md#status-tracking)).
+Status markers: ⬜ todo · 🚧 doing · ✅ done (see [Status tracking](../../../README.md#status-tracking)).
 
 ## Progress
 

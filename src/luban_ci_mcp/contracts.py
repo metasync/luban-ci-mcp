@@ -15,7 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field
 PrincipalKind = Literal["human", "agent", "service"]
 AuthMethod = Literal["oidc", "client_credentials", "workload_identity", "impersonation"]
 Environment = Literal["snd", "prd"]
-RiskTier = Literal["read_only", "mutating_snd", "mutating_prod", "destructive"]
+RiskTier = Literal[
+    "read_only", "mutating_snd", "mutating_infra", "mutating_prod", "destructive"
+]
 OperationPhase = Literal["submitted", "running", "succeeded", "failed", "partial", "cancelled"]
 StepPhase = Literal["pending", "running", "succeeded", "failed", "skipped"]
 DecisionOutcome = Literal["allow", "deny", "require_approval"]
@@ -118,6 +120,7 @@ class AuditEvent(_Model):
         "accepted", "denied", "succeeded", "failed", "partial", "error"
     ] | None = None
     arguments_digest: str | None = None
+    advisory: str | None = None
     trace_id: str | None = None
 
 
@@ -215,3 +218,59 @@ class ClusterConfig(_Model):
     scope: Literal["cluster"] = "cluster"
     reconstruction: bool = True
     values: dict[str, Any] = Field(default_factory=dict)
+
+
+# --- S2 write payloads (FR-S2-030 … FR-S2-041) ---------------------------
+
+
+class Precondition(_Model):
+    """A declared precondition the apply path enforces before submitting (FR-S3-032)."""
+
+    name: str
+    remedy: str
+    enforced: bool = True
+
+
+class RenderPlan(_Model):
+    """The exact workflow submission the apply path would perform (FR-S2-030).
+
+    Computed in-process and read-only — it mutates nothing and submits no
+    workflow (the target cluster is resolved via a read-only cluster-map lookup);
+    deterministic for identical inputs (FR-S2-031). ``render_plan`` returns this
+    object, and a mutating tool invoked with ``dry_run: true`` returns the
+    identical object (FR-S2-032).
+
+    ``preconditions`` is the *declared* set of guards the apply path enforces
+    before submitting (FR-S3-032); it is static so the plan needs no readiness
+    probe.
+    """
+
+    tool: str
+    operation_kind: Literal["argo_workflow"] = "argo_workflow"
+    template: str
+    namespace: str
+    cluster: str | None = None
+    parameters: dict[str, str] = Field(default_factory=dict)
+    labels: dict[str, str] = Field(default_factory=dict)
+    preconditions: list[Precondition] = Field(default_factory=list)
+    target: Target | None = None
+
+
+# --- S3 platform bootstrap & readiness (FR-S3-010 … FR-S3-024) -------------
+
+
+class PlatformStatus(_Model):
+    """Whether the platform infra is bootstrapped, and how that was resolved.
+
+    Never silently "true": an inconclusive state resolves to ``bootstrapped:
+    false`` and reports ``source``/``confidence`` so the basis is explicit
+    (FR-S3-011).
+    """
+
+    bootstrapped: bool
+    git_organization: str | None = None
+    infra_ci_repo: str | None = None
+    infra_cd_repo: str | None = None
+    bootstrapped_at: datetime | None = None
+    source: Literal["marker", "workflow_history"]
+    confidence: Literal["authoritative", "heuristic"]

@@ -2,7 +2,7 @@
 
 - **Version:** 0.1.0
 - **Stage:** S0
-- **Spec:** [s0-foundations.spec.md](s0-foundations.spec.md)
+- **Spec:** [S0 spec](spec.md)
 - **Status:** Verified
 
 ## 1. Approach

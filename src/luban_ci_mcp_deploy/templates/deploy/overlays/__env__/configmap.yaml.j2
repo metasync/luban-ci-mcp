@@ -4,5 +4,5 @@ metadata:
   name: {{ app }}-config
 data:
 {% for key, value in env.app_config | dictsort %}
-  {{ key }}: "{{ value }}"
+  {{ key }}: {{ value | tojson }}
 {% endfor %}

@@ -20,10 +20,10 @@ Folders are created as content is authored. This index is the source of truth fo
 SDD treats the specification as the source of truth; implementation derives from it. We apply it at two levels:
 
 1. **Product level** — `spec/constitution.md` (immutable principles) and `spec/product-spec.md` (scope, consumers, boundaries, architecture, delivery stages).
-2. **Stage level** — one increment per delivery stage (`S0`, `S1`, `S1.5`, `S1.6`, `S2`–`S5`) under `spec/stages/`, each using the full spec-kit flow:
-   - `<stage>.spec.md` — requirements and acceptance criteria (the "what" and "why").
-   - `<stage>.plan.md` — design and technical approach (the "how").
-   - `<stage>.tasks.md` — ordered, traceable task breakdown (each task references a spec requirement and carries a status; see *Status tracking*).
+2. **Stage level** — one increment per delivery stage (`S0`, `S1`, `S1.5`, `S1.6`, `S2`, `S3`–`S5`) in its own folder under `spec/stages/<stage>/`, each using the full spec-kit flow:
+   - `spec.md` — requirements and acceptance criteria (the "what" and "why").
+   - `plan.md` — design and technical approach (the "how").
+   - `tasks.md` — ordered, traceable task breakdown (each task references a spec requirement and carries a status; see *Status tracking*).
 
 ### Status tracking
 

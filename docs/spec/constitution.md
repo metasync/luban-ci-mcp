@@ -1,6 +1,6 @@
 # Constitution — luban-ci-mcp
 
-- **Version:** 0.1.0
+- **Version:** 0.2.0
 - **Status:** Accepted
 - **Applies to:** every stage spec, plan, task, and line of implementation in this product.
 
@@ -48,10 +48,17 @@ Every tool invocation MUST emit an audit event (principal, tool, target, decisio
 
 ### Article X — Risk-tiered and policy-driven
 
-Every tool MUST declare a risk tier (`read_only | mutating_snd | mutating_prod | destructive`). Approval and policy decisions MUST flow through a pluggable `PolicyDecisionProvider`; approval logic MUST NOT be hardcoded into individual tools.
+Every tool MUST declare a risk tier (`read_only | mutating_snd | mutating_infra | mutating_prod | destructive`), where `mutating_infra` denotes org-scoped platform bring-up that affects shared infrastructure but targets no single environment. Approval and policy decisions MUST flow through a pluggable `PolicyDecisionProvider`; approval logic MUST NOT be hardcoded into individual tools.
 
 ## Governance
 
 - **Amendments:** a proposed change to this document requires review by the product owner, a version bump, and a short migration note describing what existing specs must change.
 - **Compliance:** a stage spec that violates an article MUST be rejected, or the article formally amended before the spec is accepted.
 - **Precedence:** constitution > product spec > stage spec > plan > tasks > code.
+
+## Migration notes
+
+### 0.1.0 → 0.2.0
+
+- Article X adds the `mutating_infra` risk tier for org-scoped, environment-independent platform bring-up (introduced by [S3 — Platform bootstrap & readiness](stages/s3-platform-bootstrap/spec.md)).
+- Existing specs are unaffected: no prior tool used `mutating_infra`. Any tool that declares a risk tier MUST use the five-value enum; a tier validator or catalog schema that enumerates the tiers MUST be extended with `mutating_infra`.

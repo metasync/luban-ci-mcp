@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/render-plan.schema.json",
+  "title": "Luban CI MCP render plan",
+  "description": "The exact workflow submission a submit capability would perform (FR-S2-030). Computed in-process and read-only — it mutates nothing and submits no workflow (the target cluster is resolved via a read-only cluster-map lookup); `render_plan` returns it and a mutating tool invoked with `dry_run: true` returns the identical object, so the plan and the apply can never diverge (FR-S2-032).",
+  "$ref": "#/$defs/RenderPlan",
+  "$defs": {
+    "RenderPlan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "operation_kind", "template", "namespace", "parameters", "labels"],
+      "properties": {
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The submit capability whose submission this is."
+        },
+        "operation_kind": {
+          "type": "string",
+          "const": "argo_workflow",
+          "description": "The kind of operation the apply path triggers."
+        },
+        "template": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The WorkflowTemplate the apply path submits."
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Server-resolved namespace the Workflow is created in."
+        },
+        "cluster": {
+          "type": "string",
+          "description": "Server-resolved target cluster (never caller-supplied)."
+        },
+        "parameters": {
+          "type": "object",
+          "description": "Bounded WorkflowTemplate parameters (no free-form repo URL, namespace, or shell string).",
+          "additionalProperties": { "type": "string" }
+        },
+        "labels": {
+          "type": "object",
+          "description": "Server-stamped attribution and idempotency labels.",
+          "additionalProperties": { "type": "string" }
+        },
+        "preconditions": {
+          "type": "array",
+          "description": "Declared, non-fatal preconditions the apply path enforces before submitting (e.g. the platform must be bootstrapped). Computed in-process so the plan needs no readiness probe.",
+          "items": { "$ref": "#/$defs/Precondition" }
+        },
+        "target": { "$ref": "#/$defs/Target" }
+      }
+    },
+    "Precondition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "remedy"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Stable precondition identifier, e.g. platform_bootstrapped."
+        },
+        "remedy": {
+          "type": "string",
+          "description": "The capability a caller runs to satisfy the precondition, e.g. bootstrap_platform."
+        },
+        "enforced": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether the apply path blocks the submission when the precondition does not hold."
+        }
+      }
+    },
+    "Target": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project": { "type": "string" },
+        "environment": { "type": "string", "enum": ["snd", "prd"] },
+        "cluster": { "type": "string" }
+      }
+    }
+  }
+}

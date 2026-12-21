@@ -1,7 +1,7 @@
 """Generator tests for the ``deployer`` CLI (S1.6).
 
 These cover the contract in
-[docs/spec/stages/s1.6-deploy-cli.spec.md](../../../docs/spec/stages/s1.6-deploy-cli.spec.md):
+[docs/spec/stages/s1.6-deploy-cli/spec.md](../../../docs/spec/stages/s1.6-deploy-cli/spec.md):
 config validation that fails closed, deterministic rendering, the ``init``
 guard, ``diff`` semantics, output precedence, the generated ArgoCD
 ``Application`` target, the sub-package's isolation from the server runtime, and

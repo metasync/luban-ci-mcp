@@ -61,6 +61,10 @@ class PlatformClient(Protocol):
 
     def get_workflow(self, namespace: str, name: str) -> dict[str, Any]: ...
 
+    def create_workflow(self, namespace: str, manifest: dict[str, Any]) -> dict[str, Any]: ...
+
+    def terminate_workflow(self, namespace: str, name: str) -> None: ...
+
     def list_applications(self, namespace: str) -> list[dict[str, Any]]: ...
 
     def list_appprojects(self, namespace: str) -> list[dict[str, Any]]: ...
@@ -164,6 +168,27 @@ class KubernetesPlatformClient:
             namespace,
             "workflows",
             name,
+        )
+
+    def create_workflow(self, namespace: str, manifest: dict[str, Any]) -> dict[str, Any]:
+        return self._call(
+            self._custom.create_namespaced_custom_object,
+            ARGO_GROUP,
+            ARGO_VERSION,
+            namespace,
+            "workflows",
+            manifest,
+        )
+
+    def terminate_workflow(self, namespace: str, name: str) -> None:
+        self._call(
+            self._custom.patch_namespaced_custom_object,
+            ARGO_GROUP,
+            ARGO_VERSION,
+            namespace,
+            "workflows",
+            name,
+            {"spec": {"shutdown": "Terminate"}},
         )
 
     def list_applications(self, namespace: str) -> list[dict[str, Any]]:

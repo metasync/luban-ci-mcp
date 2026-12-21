@@ -1,11 +1,11 @@
-"""RBAC negative test (AC-S1-002 / T-S1-004).
+"""RBAC least-privilege test (AC-S1-002 / T-S1-004, extended by AC-S2-005 / T-S2-011).
 
-The dedicated ServiceAccount must never be able to mutate anything. S0 shipped
-only a namespace Role; S1 adds a *read-only* ClusterRole so the server can
-observe workflows, ArgoCD applications and namespaces. This test asserts, on the
-shipped manifests, that no rule anywhere grants a mutating verb or access to
-`secrets` — for both the Role and the new ClusterRole. The narrowly-scoped
-workflow-submit permission is deliberately deferred to S2.
+The dedicated ServiceAccount must never mutate anything beyond the single,
+narrowly-scoped workflow-submit verb. S0 shipped only a namespace Role; S1 added
+the read-only ClusterRole; S2 extends that same ClusterRole with `create` on
+`argoproj.io/workflows` only. This test asserts, on the shipped manifests, that
+no rule grants access to `secrets`, that the only mutating verb anywhere is
+`create` on `workflows`, and that every other rule stays read-only.
 """
 
 from __future__ import annotations
@@ -17,6 +17,9 @@ import yaml
 MUTATING_VERBS = {"create", "update", "patch", "delete", "deletecollection", "*"}
 FORBIDDEN_RESOURCES = {"secrets"}
 READ_ONLY_VERBS = {"get", "list", "watch"}
+# The one resource the server may submit to, and the exact verbs it may use.
+SUBMIT_RESOURCE = ("argoproj.io", "workflows")
+SUBMIT_VERBS = {"create", "get", "list", "watch"}
 READ_GROUP_RESOURCES = {
     ("argoproj.io", "workflows"),
     ("argoproj.io", "workflowtemplates"),
@@ -50,7 +53,7 @@ def test_s0_namespace_role_is_unchanged(deploy_base_dir: Path) -> None:
     ]
 
 
-def test_clusterrole_allowlists_exactly_the_read_resources(deploy_base_dir: Path) -> None:
+def test_clusterrole_allowlists_exactly_the_permitted_resources(deploy_base_dir: Path) -> None:
     cluster_role = next(
         document for document in _documents(deploy_base_dir) if document["kind"] == "ClusterRole"
     )
@@ -58,17 +61,42 @@ def test_clusterrole_allowlists_exactly_the_read_resources(deploy_base_dir: Path
     assert pairs == READ_GROUP_RESOURCES
 
 
-def test_no_rule_grants_a_mutating_verb_or_secret_access(deploy_base_dir: Path) -> None:
-    """AC-S1-002: no mutating verb, no `secrets` access, reads only."""
+def test_clusterrole_grants_exactly_the_submit_verbs_on_workflows(
+    deploy_base_dir: Path,
+) -> None:
+    """T-S2-010: `create`/`get`/`list`/`watch` on workflows — and only there."""
+    cluster_role = next(
+        document for document in _documents(deploy_base_dir) if document["kind"] == "ClusterRole"
+    )
+    submit_rules = [
+        rule for rule in cluster_role["rules"] if SUBMIT_RESOURCE in _rule_pairs(rule)
+    ]
+    assert len(submit_rules) == 1, "workflows must appear in exactly one rule"
+    assert set(submit_rules[0]["verbs"]) == SUBMIT_VERBS
+    for rule in cluster_role["rules"]:
+        if SUBMIT_RESOURCE in _rule_pairs(rule):
+            continue
+        assert not (set(rule["verbs"]) & MUTATING_VERBS), f"non-submit rule mutates: {rule}"
+
+
+def test_no_rule_grants_a_mutating_verb_beyond_submit_or_secret_access(
+    deploy_base_dir: Path,
+) -> None:
+    """AC-S1-002 / AC-S2-005: the only mutating verb is `create` on `workflows`."""
     for document in _documents(deploy_base_dir):
         if document["kind"] not in {"Role", "ClusterRole"}:
             continue
         for rule in document["rules"]:
             verbs = set(rule.get("verbs", []))
-            resources = set(rule.get("resources", []))
-            assert not (verbs & MUTATING_VERBS), f"rule grants mutating verbs: {rule}"
+            pairs = _rule_pairs(rule)
+            resources = {resource for _, resource in pairs}
             assert not (resources & FORBIDDEN_RESOURCES), f"rule touches secrets: {rule}"
-            assert verbs <= READ_ONLY_VERBS, f"rule grants non-read verbs: {rule}"
+            if SUBMIT_RESOURCE in pairs:
+                assert verbs <= SUBMIT_VERBS, f"rule grants non-submit verbs: {rule}"
+                assert (verbs & MUTATING_VERBS) <= {"create"}, f"excess mutating verb: {rule}"
+            else:
+                assert not (verbs & MUTATING_VERBS), f"rule grants mutating verbs: {rule}"
+                assert verbs <= READ_ONLY_VERBS, f"rule grants non-read verbs: {rule}"
 
 
 def test_bindings_target_the_dedicated_service_account(deploy_base_dir: Path) -> None:

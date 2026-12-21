@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/platform-status.schema.json",
+  "title": "Luban CI MCP platform status",
+  "description": "Whether the Luban platform infrastructure (the shared infra-ci/infra-cd repositories) has been bootstrapped (FR-S3-010). Resolved server-side from a platform-maintained marker ConfigMap or, failing that, a workflow-history heuristic; the reported `source` and `confidence` make the basis explicit and the result is never silently 'true' (FR-S3-011).",
+  "$ref": "#/$defs/PlatformStatus",
+  "$defs": {
+    "PlatformStatus": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bootstrapped", "source", "confidence"],
+      "properties": {
+        "bootstrapped": {
+          "type": "boolean",
+          "description": "Whether the platform infra is bootstrapped. Inconclusive state resolves to false."
+        },
+        "git_organization": {
+          "type": "string",
+          "description": "The Git organization the platform was bootstrapped into, when known."
+        },
+        "infra_ci_repo": {
+          "type": "string",
+          "description": "The infra CI repository name, when known."
+        },
+        "infra_cd_repo": {
+          "type": "string",
+          "description": "The infra CD repository name, when known."
+        },
+        "bootstrapped_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the platform was bootstrapped, when known."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["marker", "workflow_history"],
+          "description": "How readiness was resolved: a platform-maintained marker (authoritative) or workflow history (heuristic)."
+        },
+        "confidence": {
+          "type": "string",
+          "enum": ["authoritative", "heuristic"],
+          "description": "The confidence of the resolved readiness."
+        }
+      }
+    }
+  }
+}

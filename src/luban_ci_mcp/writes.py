@@ -1,0 +1,403 @@
+"""Write capability handlers and the shared plan/apply renderer
+(FR-S2-030 … FR-S2-041).
+
+Every write is a catalog entry dispatched through ``Runtime.call`` (Art. I), so
+policy, authorization, audit and tracing are inherited from S0. The server is a
+**trigger + observer**: each handler submits a ``WorkflowTemplate`` and returns
+an ``Operation`` immediately — it never provisions, mutates Git, or shells out
+(Art. III).
+
+``render_submission`` is the single place a submission is computed. Both
+``render_plan`` and every mutating tool's ``dry_run`` path call it, so the plan
+and the apply can never diverge (FR-S2-030/032).
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from .contracts import IdentityContext, Precondition, RenderPlan, Target
+from .operations import (
+    ENVIRONMENT_LABEL,
+    PROJECT_LABEL,
+    TOOL_LABEL,
+    WorkflowSubmission,
+)
+from .platform import TargetRejected, resolve_cluster
+from .readiness import require_platform_ready
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .capabilities import Runtime
+
+# --- parameter builders ----------------------------------------------------
+#
+# Each builder turns the bounded caller arguments (plus the target) into the
+# WorkflowTemplate's parameters. Only the parameters the template declares are
+# ever produced: no raw repository URL, namespace, or shell string can reach a
+# submission (FR-S2-039, Art. VIII).
+
+
+def _target(arguments: dict[str, Any]) -> Target | None:
+    raw = arguments.get("target")
+    return Target.model_validate(raw) if isinstance(raw, dict) else None
+
+
+def _project(target: Target | None, arguments: dict[str, Any]) -> str:
+    project = (target.project if target else None) or arguments.get("project")
+    if not project:
+        raise TargetRejected("a target project is required")
+    return str(project)
+
+
+def _environment(target: Target | None, arguments: dict[str, Any]) -> str:
+    environment = (target.environment if target else None) or arguments.get("environment")
+    return str(environment or "snd")
+
+
+def _str(arguments: dict[str, Any], key: str, default: str = "") -> str:
+    value = arguments.get(key)
+    return str(value) if value is not None else default
+
+
+def _common_git(arguments: dict[str, Any]) -> dict[str, str]:
+    return {
+        "git_organization": _str(arguments, "git_organization"),
+        "git_provider": _str(arguments, "git_provider", "azure"),
+    }
+
+
+def _project_params(
+    runtime: "Runtime", identity: IdentityContext, target: Target | None, arguments: dict
+) -> dict[str, str]:
+    environments = arguments.get("environments") or ["snd", "prd"]
+    return {
+        "project_name": _project(target, arguments),
+        "environments": json.dumps(list(environments)),
+        "developer_group": _str(arguments, "developer_group"),
+        "admin_group": _str(arguments, "admin_group"),
+        "registry_visibility": _str(arguments, "registry_visibility", "private"),
+        **_common_git(arguments),
+    }
+
+
+def _app_name(arguments: dict[str, Any], default: str | None = None) -> str:
+    app = arguments.get("app_name") or default
+    if not app:
+        raise TargetRejected("an 'app_name' is required")
+    return str(app)
+
+
+def _app_params(
+    runtime: "Runtime", identity: IdentityContext, target: Target | None, arguments: dict
+) -> dict[str, str]:
+    return {
+        "project_name": _project(target, arguments),
+        "app_name": _app_name(arguments),
+        "environment": _environment(target, arguments),
+        "setup_source_repo": _str(arguments, "setup_source_repo", "yes"),
+        **_common_git(arguments),
+    }
+
+
+def _platform_params(
+    runtime: "Runtime", identity: IdentityContext, target: Target | None, arguments: dict
+) -> dict[str, str]:
+    return {
+        "project_name": _project(target, arguments),
+        "app_name": _app_name(arguments, "dagster-platform"),
+        "environment": _environment(target, arguments),
+        "setup_source_repo": _str(arguments, "setup_source_repo", "yes"),
+        "register_in_gateway": _str(arguments, "register_in_gateway", "yes"),
+        "dagster_gateway_project": _str(arguments, "dagster_gateway_project"),
+        "dagster_gateway_app": _str(arguments, "dagster_gateway_app", "dagster-gateway"),
+        "platform_access_groups": _str(arguments, "platform_access_groups", "dagster-access"),
+        **_common_git(arguments),
+    }
+
+
+def _gateway_params(
+    runtime: "Runtime", identity: IdentityContext, target: Target | None, arguments: dict
+) -> dict[str, str]:
+    return {
+        "project_name": _project(target, arguments),
+        "app_name": _app_name(arguments, "dagster-gateway"),
+        "environment": _environment(target, arguments),
+        **_common_git(arguments),
+    }
+
+
+def _code_location_params(
+    runtime: "Runtime", identity: IdentityContext, target: Target | None, arguments: dict
+) -> dict[str, str]:
+    return {
+        "project_name": _project(target, arguments),
+        "app_name": _app_name(arguments),
+        "environment": _environment(target, arguments),
+        "setup_source_repo": _str(arguments, "setup_source_repo", "yes"),
+        "dagster_platform_project": _str(arguments, "dagster_platform_project"),
+        "dagster_platform_app": _str(arguments, "dagster_platform_app", "dagster-platform"),
+        **_common_git(arguments),
+    }
+
+
+def _dbt_code_location_params(
+    runtime: "Runtime", identity: IdentityContext, target: Target | None, arguments: dict
+) -> dict[str, str]:
+    params = _code_location_params(runtime, identity, target, arguments)
+    params["default_env"] = _str(arguments, "default_env", "sandbox")
+    return params
+
+
+def _register_location_params(
+    runtime: "Runtime", identity: IdentityContext, target: Target | None, arguments: dict
+) -> dict[str, str]:
+    return {
+        "project_name": _project(target, arguments),
+        "app_name": _app_name(arguments),
+        "environment": _environment(target, arguments),
+        "dagster_platform_project": _str(arguments, "dagster_platform_project"),
+        "dagster_platform_app": _str(arguments, "dagster_platform_app", "dagster-platform"),
+        **_common_git(arguments),
+    }
+
+
+def _register_platform_params(
+    runtime: "Runtime", identity: IdentityContext, target: Target | None, arguments: dict
+) -> dict[str, str]:
+    return {
+        "project_name": _project(target, arguments),
+        "app_name": _app_name(arguments, "dagster-platform"),
+        "environment": _environment(target, arguments),
+        "dagster_gateway_project": _str(arguments, "dagster_gateway_project"),
+        "dagster_gateway_app": _str(arguments, "dagster_gateway_app", "dagster-gateway"),
+        "platform_access_groups": _str(arguments, "platform_access_groups", "dagster-access"),
+        **_common_git(arguments),
+    }
+
+
+def _bootstrap_params(
+    runtime: "Runtime", identity: IdentityContext, target: Target | None, arguments: dict
+) -> dict[str, str]:
+    """Org-scoped bring-up parameters, bounded and resolved server-side (FR-S3-021).
+
+    ``git_organization`` is required (a caller value or the configured default);
+    ``luban_provisioner_image`` is deliberately omitted — the template resolves it
+    from ``luban-config`` itself, so no image string can be supplied here.
+    """
+    settings = runtime.settings
+    organization = _str(arguments, "git_organization", settings.bootstrap_default_git_organization)
+    if not organization:
+        raise TargetRejected("a 'git_organization' is required for bootstrap_platform")
+    return {
+        "git_organization": organization,
+        "git_provider": _str(arguments, "git_provider", settings.bootstrap_default_git_provider),
+        "project_name": _str(arguments, "project_name", settings.bootstrap_project_name),
+    }
+
+
+@dataclass(frozen=True)
+class WriteSpec:
+    """A mutating capability: the template it submits and its parameter builder."""
+
+    template: str
+    steps: tuple[str, ...]
+    build: Callable[["Runtime", IdentityContext, Target | None, dict], dict[str, str]]
+    preconditions: tuple[Precondition, ...] = ()
+
+
+# The declared precondition that a project-scoped write needs a bootstrapped
+# platform (FR-S3-030/032). Declaring it here lets ``render_plan`` surface the
+# ordering requirement without probing readiness; ``require_platform_ready``
+# enforces it on the apply path.
+PLATFORM_READY_PRECONDITION = Precondition(
+    name="platform_bootstrapped",
+    remedy="run 'bootstrap_platform' to bootstrap the shared platform infrastructure first",
+)
+
+
+WRITE_SPECS: dict[str, WriteSpec] = {
+    "setup_project": WriteSpec(
+        template="luban-project-setup-template",
+        steps=("git-project-setup", "harbor-project-setup", "ci-infra-provision", "argocd-project"),
+        build=_project_params,
+        preconditions=(PLATFORM_READY_PRECONDITION,),
+    ),
+    "bootstrap_platform": WriteSpec(
+        template="luban-infra-setup-template",
+        steps=("init-ci-repo", "init-cd-repo", "write-status-marker"),
+        build=_bootstrap_params,
+    ),
+    "setup_python_app": WriteSpec(
+        template="luban-python-app-setup-template",
+        steps=("generate-config", "provision-gitops-repo", "setup-argocd-app", "provision-source-repo"),
+        build=_app_params,
+    ),
+    "setup_dagster_platform": WriteSpec(
+        template="luban-dagster-platform-setup-template",
+        steps=("generate-config", "provision-gitops-repo", "setup-argocd-app", "register-platform-in-gateway"),
+        build=_platform_params,
+    ),
+    "setup_dagster_gateway": WriteSpec(
+        template="luban-dagster-gateway-setup-template",
+        steps=("generate-config", "provision-gitops-repo", "setup-argocd-app"),
+        build=_gateway_params,
+    ),
+    "setup_dagster_code_location": WriteSpec(
+        template="luban-dagster-code-location-setup-template",
+        steps=("generate-config", "provision-gitops-repo", "setup-argocd-app", "register-code-location"),
+        build=_code_location_params,
+    ),
+    "setup_dagster_dbt_code_location": WriteSpec(
+        template="luban-dagster-dbt-starrocks-code-location-setup-template",
+        steps=("generate-config", "provision-gitops-repo", "setup-argocd-app", "register-code-location"),
+        build=_dbt_code_location_params,
+    ),
+    "register_location": WriteSpec(
+        template="register-location-template",
+        steps=("register-location",),
+        build=_register_location_params,
+    ),
+    "register_platform": WriteSpec(
+        template="register-platform-template",
+        steps=("register-platform",),
+        build=_register_platform_params,
+    ),
+}
+
+
+def render_submission(
+    runtime: "Runtime",
+    tool: str,
+    identity: IdentityContext,
+    target: Target | None,
+    arguments: dict[str, Any],
+) -> WorkflowSubmission:
+    """Compute the exact submission the apply path would perform (FR-S2-030).
+
+    Read-only and side-effect-free: it resolves the cluster via a read-only
+    cluster-map lookup and never mutates the cluster or submits a workflow. The
+    namespace and cluster are resolved server-side; a caller-supplied namespace is
+    rejected (FR-S2-013, Art. VIII).
+    """
+    spec = WRITE_SPECS.get(tool)
+    if spec is None:
+        raise TargetRejected(f"'{tool}' is not a submit capability")
+    if arguments.get("namespace") is not None:
+        raise TargetRejected("a caller-supplied namespace is not accepted; it is resolved server-side")
+
+    parameters = spec.build(runtime, identity, target, arguments)
+    cluster = _resolve_cluster(runtime, identity, arguments)
+    labels = _labels(runtime, identity, target, tool, arguments)
+    return WorkflowSubmission(
+        tool=tool,
+        template=spec.template,
+        namespace=runtime.settings.workflow_submit_namespace,
+        parameters=parameters,
+        labels=labels,
+        steps=spec.steps,
+        cluster=cluster,
+    )
+
+
+def _resolve_cluster(runtime: "Runtime", identity: IdentityContext, arguments: dict) -> str:
+    requested = arguments.get("cluster")
+    if requested is None:
+        target = _target(arguments)
+        requested = target.cluster if target else None
+    return resolve_cluster(
+        identity_clusters=identity.clusters,
+        cluster_map=runtime.platform_client().cluster_map(),
+        requested=requested,
+    )
+
+
+def _labels(
+    runtime: "Runtime",
+    identity: IdentityContext,
+    target: Target | None,
+    tool: str,
+    arguments: dict[str, Any],
+) -> dict[str, str]:
+    settings = runtime.settings
+    labels = {
+        settings.attribution_requested_by_label: identity.subject,
+        TOOL_LABEL: tool,
+    }
+    if identity.on_behalf_of:
+        labels[settings.attribution_on_behalf_of_label] = identity.on_behalf_of
+    if target and target.project:
+        labels[PROJECT_LABEL] = target.project
+    if target and target.environment:
+        labels[ENVIRONMENT_LABEL] = target.environment
+    key = arguments.get("idempotency_key")
+    if key:
+        labels[settings.idempotency_label] = str(key)
+    return labels
+
+
+def plan_payload(tool: str, submission: WorkflowSubmission, target: Target | None) -> dict[str, Any]:
+    """The ``RenderPlan`` for a submission, shared by ``render_plan``/``dry_run``.
+
+    The declared ``preconditions`` are static (FR-S3-032), so the plan needs no
+    readiness probe while still telling the caller what the apply path will
+    require.
+    """
+    spec = WRITE_SPECS.get(tool)
+    plan = RenderPlan(
+        tool=tool,
+        template=submission.template,
+        namespace=submission.namespace,
+        cluster=submission.cluster,
+        parameters=dict(submission.parameters),
+        labels=dict(submission.labels),
+        preconditions=list(spec.preconditions) if spec else [],
+        target=target,
+    )
+    return plan.model_dump(mode="json", exclude_none=True)
+
+
+async def _render_plan(runtime: "Runtime", identity: IdentityContext, arguments: dict) -> dict:
+    """FR-S2-030: return the plan for a submit capability, mutating nothing."""
+    tool = str(arguments.get("tool") or "")
+    if tool not in WRITE_SPECS:
+        raise TargetRejected(f"'{tool}' is not a submit capability")
+    target = _target(arguments)
+    submission = render_submission(runtime, tool, identity, target, arguments)
+    return plan_payload(tool, submission, target)
+
+
+def _make_write_handler(tool: str) -> Callable[..., Any]:
+    spec = WRITE_SPECS[tool]
+    requires_platform = PLATFORM_READY_PRECONDITION in spec.preconditions
+
+    async def handler(runtime: "Runtime", identity: IdentityContext, arguments: dict) -> dict:
+        target = _target(arguments)
+        submission = render_submission(runtime, tool, identity, target, arguments)
+        if arguments.get("dry_run"):
+            # FR-S2-032: identical to render_plan, and submits nothing. The
+            # precondition is surfaced in the plan, not enforced (FR-S3-032).
+            return plan_payload(tool, submission, target)
+        if requires_platform:
+            # FR-S3-030/031: fail fast before submitting when the platform is
+            # authoritatively/heuristically not bootstrapped; never over-blocks.
+            require_platform_ready(runtime, tool)
+        operation = await runtime.backend.submit(
+            tool=tool,
+            target=target,
+            steps=list(submission.steps),
+            submission=submission,
+        )
+        return operation.model_dump(mode="json", exclude_none=True)
+
+    return handler
+
+
+WRITE_HANDLERS: dict[str, Callable[..., Any]] = {
+    "render_plan": _render_plan,
+    **{tool: _make_write_handler(tool) for tool in WRITE_SPECS},
+}
+
+__all__ = ["WRITE_HANDLERS", "WRITE_SPECS", "render_submission", "plan_payload"]

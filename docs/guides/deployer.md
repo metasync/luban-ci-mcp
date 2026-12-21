@@ -7,7 +7,7 @@ manifests, you edit config, re-render, and the tree is written into a separate
 **app-gitops working directory** that ArgoCD reconciles.
 
 It supersedes the S1.5 hand-written `deploy/` tree: the same Kustomize skeleton
-is now a template rendered from config ([S1.6 spec](../spec/stages/s1.6-deploy-cli.spec.md)).
+is now a template rendered from config ([S1.6 spec](../spec/stages/s1.6-deploy-cli/spec.md)).
 
 Key properties:
 

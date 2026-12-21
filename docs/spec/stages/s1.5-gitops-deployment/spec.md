@@ -3,10 +3,10 @@
 - **Version:** 0.1.0
 - **Stage:** S1.5
 - **Status:** Verified
-- **Constitution:** [../constitution.md](../constitution.md)
-- **Product spec:** [../product-spec.md](../product-spec.md)
-- **Predecessor:** [s1-read-only.spec.md](s1-read-only.spec.md) — Implemented
-- **Superseded by:** [s1.6-deploy-cli.spec.md](s1.6-deploy-cli.spec.md) — replaces the in-repo committed `deploy/` with a **generated** tree emitted into a separate app-gitops repo (§8.2 below).
+- **Constitution:** [../constitution.md](../../constitution.md)
+- **Product spec:** [../product-spec.md](../../product-spec.md)
+- **Predecessor:** [S1 spec](../s1-read-only/spec.md) — Implemented
+- **Superseded by:** [S1.6 spec](../s1.6-deploy-cli/spec.md) — replaces the in-repo committed `deploy/` with a **generated** tree emitted into a separate app-gitops repo (§8.2 below).
 
 ## 1. Stage goal
 
@@ -100,4 +100,4 @@ This stage adds **no product capability** — it changes *how the product is del
 
 1. **Env-scoped self-naming.** Adopt the suite's `<env>-<project>` convention: namespace / Application / project = `<env>-luban-ci-mcp` (chosen over a fixed `luban-ci-mcp` namespace to match `luban-ci` and its siblings).
 2. **In-repo deploy tree.** Manifests live in this repo under `deploy/` (base + overlays + ArgoCD `Application`s), with `spec.source.path = deploy/overlays/<env>`, rather than in a separate `<app>-gitops` repository.
-3. **Superseded (S1.6).** Decisions 1–2 above are revised by [S1.6](s1.6-deploy-cli.spec.md): `deploy/` becomes a **generated** artifact rendered by the `deployer` CLI from a committed `deploy.yaml` and written into a separate app-gitops working directory (`-o/--output`) that is committed to its own gitops repo — which is what ArgoCD then reconciles. S1.5 remains the historical record of the first GitOps model; the Kustomize skeleton it introduced is carried forward as the S1.6 template.
+3. **Superseded (S1.6).** Decisions 1–2 above are revised by [S1.6](../s1.6-deploy-cli/spec.md): `deploy/` becomes a **generated** artifact rendered by the `deployer` CLI from a committed `deploy.yaml` and written into a separate app-gitops working directory (`-o/--output`) that is committed to its own gitops repo — which is what ArgoCD then reconciles. S1.5 remains the historical record of the first GitOps model; the Kustomize skeleton it introduced is carried forward as the S1.6 template.

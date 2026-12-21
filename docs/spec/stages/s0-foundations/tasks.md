@@ -1,13 +1,13 @@
 # Tasks — S0 Foundations
 
 - **Stage:** S0
-- **Spec:** [s0-foundations.spec.md](s0-foundations.spec.md)
-- **Plan:** [s0-foundations.plan.md](s0-foundations.plan.md)
+- **Spec:** [S0 spec](spec.md)
+- **Plan:** [S0 plan](plan.md)
 - **Status:** Verified
 
 Every task references the requirement(s) it satisfies. A task is done only when its "Done when" condition holds.
 
-Status markers: ⬜ todo · 🚧 doing · ✅ done (see [Status tracking](../../README.md#status-tracking)).
+Status markers: ⬜ todo · 🚧 doing · ✅ done (see [Status tracking](../../../README.md#status-tracking)).
 
 ## Progress
 

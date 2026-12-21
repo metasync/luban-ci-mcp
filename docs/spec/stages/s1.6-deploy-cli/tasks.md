@@ -1,13 +1,13 @@
 # Tasks — S1.6 Deployment Generator (`deployer` CLI)
 
 - **Stage:** S1.6
-- **Spec:** [s1.6-deploy-cli.spec.md](s1.6-deploy-cli.spec.md)
-- **Plan:** [s1.6-deploy-cli.plan.md](s1.6-deploy-cli.plan.md)
+- **Spec:** [S1.6 spec](spec.md)
+- **Plan:** [S1.6 plan](plan.md)
 - **Status:** Verified
 
 Every task references the requirement(s) it satisfies. A task is done only when its "Done when" condition holds.
 
-Status markers: ⬜ todo · 🚧 doing · ✅ done (see [Status tracking](../../README.md#status-tracking)).
+Status markers: ⬜ todo · 🚧 doing · ✅ done (see [Status tracking](../../../README.md#status-tracking)).
 
 ## Progress
 

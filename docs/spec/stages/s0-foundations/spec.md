@@ -3,8 +3,8 @@
 - **Version:** 0.1.0
 - **Stage:** S0
 - **Status:** Verified
-- **Constitution:** [../constitution.md](../constitution.md)
-- **Product spec:** [../product-spec.md](../product-spec.md)
+- **Constitution:** [../constitution.md](../../constitution.md)
+- **Product spec:** [../product-spec.md](../../product-spec.md)
 
 ## 1. Stage goal
 

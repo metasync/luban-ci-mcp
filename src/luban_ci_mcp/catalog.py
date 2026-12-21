@@ -28,6 +28,7 @@ class CatalogEntry(BaseModel):
     idempotent: bool
     tenant_scoped: bool
     environment_scope: str = "none"
+    required_scope: str | None = None
     mutates: list[str] = Field(default_factory=list)
     arg_schema: dict | None = None
     result_schema: dict | None = None

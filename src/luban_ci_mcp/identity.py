@@ -167,11 +167,18 @@ def _infer_kind(access_token: AccessToken, claims: dict[str, Any]) -> PrincipalK
 
 
 def authorize(identity: IdentityContext, target: Target | None, entry: CatalogEntry) -> None:
-    """Coarse, fail-closed authorization for tenant/environment/cluster scope.
+    """Coarse, fail-closed authorization for scope/tenant/environment/cluster.
 
     This is a fail-fast guardrail only; it does not replace platform RBAC
-    (Art. II). Empty grants deny access to the corresponding target dimension.
+    (Art. II). A tool may require a distinct coarse scope (e.g. ``platform:admin``
+    for ``bootstrap_platform``); the principal must hold it in ``roles``. Empty
+    grants deny access to the corresponding target dimension.
     """
+    if entry.required_scope is not None and entry.required_scope not in identity.roles:
+        raise AuthorizationError(
+            f"principal '{identity.subject}' lacks the required scope '{entry.required_scope}'"
+        )
+
     if target is None:
         return
 

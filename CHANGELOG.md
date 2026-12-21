@@ -10,8 +10,79 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Stage S1 (Read-only) — a governed read/observation surface over a live Luban CI
 cluster. S1 exposes no mutating capability (Art. III, Art. V).
 
+Stage S2 (Sandbox writes) — a governed **write** surface that plans and submits
+the sandbox (`snd`) setup workflows Luban CI already encapsulates, behind an
+Argo-backed operation backend. It **triggers + observes** only and never
+provisions resources, mutates Git, or shells out (Art. III).
+
+Stage S3 (Platform bootstrap & readiness) — makes the one-time, per-organization
+platform bring-up observable and triggerable through the same governed surface,
+and makes project-scoped writes **self-ordering** so they fail with an actionable
+precondition instead of a downstream Git clone error. It adds a read-only
+readiness capability, a governed bootstrap write, and a fail-fast precondition
+(Art. I, Art. III).
+
 ### Added
 
+- **Readiness capability** (S3): `platform_status` — a read-only, in-process
+  capability (also the resource `luban://platform/status`) that reports whether
+  the platform infra has been bootstrapped, resolving readiness from a
+  platform-maintained marker ConfigMap (authoritative) or, failing that, a
+  workflow-history heuristic (FR-S3-010/011). It never silently reports "true":
+  an inconclusive state resolves to `false` and exposes its basis via
+  `source`/`confidence`.
+- **Status marker writer** (S3, cross-repo — `luban-ci`): the
+  `luban-infra-setup-template` now writes the `luban-platform-status` ConfigMap
+  on success, upgrading `platform_status` from the workflow-history heuristic to
+  `source: marker`, `confidence: authoritative` (FR-S3-011, §7 cross-repo
+  dependency).
+- **Bootstrap capability** (S3): `bootstrap_platform` — a governed write
+  (`risk_tier: mutating_infra`, `required_scope: platform:admin`) that submits
+  the existing `luban-infra-setup-template` through the **unchanged** S2
+  submission path, inheriting idempotency, attribution, plan/apply parity, and
+  audit; it returns an async `Operation` and the server never creates the Git
+  project or holds a provider credential (FR-S3-020/021/022/024, Art. III).
+- **Self-ordering precondition** (S3): project-scoped setup tools consult
+  readiness before submitting and fail fast with a structured
+  `PLATFORM_NOT_BOOTSTRAPPED` error naming `bootstrap_platform` as the remedy,
+  instead of dying inside a downstream Git clone step; an unreadable or
+  heuristic signal never over-blocks — the call proceeds with an audit advisory
+  (FR-S3-030/031/032).
+- **`platform-status` contract** (S3): a JSON Schema (draft 2020-12) with a
+  Pydantic mirror and contract tests guarding drift, plus the `preconditions`
+  block on `render_plan`/`dry_run` output (FR-S3-032/050, Art. VII).
+- **New `mutating_infra` risk tier** (S3): for org-scoped, environment-independent
+  bring-up operations — neither ephemeral sandbox work nor production-environment
+  mutation (constitution 0.2.0, Art. X).
+- **S3 docs**: [docs/reference/platform-bootstrap.md](docs/reference/platform-bootstrap.md)
+  (capabilities, configuration, and the `PLATFORM_NOT_BOOTSTRAPPED` error
+  taxonomy) and the [setup-order guide](docs/guides/setup-order.md)
+  (platform → infra bootstrap → project → application).
+- **Write capabilities** (S2): `setup_project`, `setup_python_app`,
+  `setup_dagster_platform`, `setup_dagster_gateway`, `setup_dagster_code_location`,
+  `setup_dagster_dbt_code_location`, `register_location`, and `register_platform`
+  — each a catalog entry with `risk_tier: mutating_snd` and
+  `operation_kind: argo_workflow`, dispatched through the same `Runtime.call()`
+  pipeline and returning an asynchronous `Operation` handle immediately
+  (Art. I, Art. IV).
+- **`render_plan`** (S2): computes the exact workflow submission — template,
+  server-resolved namespace, bounded parameters, and attribution/idempotency
+  labels — in-process and read-only: no mutation and no workflow submission (the
+  target cluster is resolved via a read-only cluster-map lookup); a mutating tool
+  invoked with `dry_run: true` returns the identical object, so plan and apply
+  can never diverge (FR-S2-030/031/032).
+- **Argo-backed operation backend** (S2): `ArgoOperationBackend` implements the
+  unchanged `submit`/`poll`/`result`/`cancel` protocol over Argo `Workflow`s and
+  is selected by configuration (`operation_backend`); there is no
+  handler-level branching on the backend (FR-S2-010/015).
+- **Attribution & idempotency** (S2): every submitted workflow is stamped with
+  `requested-by` / `on-behalf-of` / `idempotency-key` labels; a re-submit with a
+  matching idempotency key returns the existing operation instead of creating a
+  second workflow (FR-S2-012, AC-S2-003).
+- **Thin `register-*` `WorkflowTemplate`s** (S2, in `luban-ci`):
+  `register-location-template` and `register-platform-template` mutate the GitOps
+  registry **inside the workflow**, so the MCP server never shells out
+  (AC-S2-007).
 - **Read capabilities**: `list_workflow_runs`, `get_workflow_run`,
   `list_applications`, `list_tenants`, `get_platform_registry`,
   `get_code_location_registry`, and `get_cluster_config` — each a catalog entry
@@ -42,6 +113,9 @@ cluster. S1 exposes no mutating capability (Art. III, Art. V).
 - **Docs**: [docs/architecture/read-surface.md](docs/architecture/read-surface.md),
   [docs/concepts/tenancy.md](docs/concepts/tenancy.md), and
   [docs/reference/read-capabilities.md](docs/reference/read-capabilities.md).
+- **Write docs** (S2): [docs/architecture/write-surface.md](docs/architecture/write-surface.md),
+  [docs/reference/write-capabilities.md](docs/reference/write-capabilities.md), and
+  the [plan/apply guide](docs/guides/plan-apply.md).
 - **Deployment generator (`deployer`)** (S1.6): a self-contained CLI
   (`luban_ci_mcp_deploy`, with no dependency on the server runtime and its own
   version) renders the GitOps tree from a committed `deploy.yaml` — `init` /
@@ -85,6 +159,18 @@ cluster. S1 exposes no mutating capability (Art. III, Art. V).
   and `""/{configmaps,namespaces}` with `get`/`list`/`watch` only — no mutating
   verb on any resource and no access to `secrets` (Art. V, AC-S1-002). The S0
   namespace Role is retained and unchanged.
+- **Minimum submit verbs** (S2): the same ClusterRole gains exactly
+  `create` on `argoproj.io/workflows` (plus the S1 `get`/`list`/`watch`) — the
+  only mutating verb granted, with no `secrets` access (FR-S2-020, Art. V,
+  AC-S2-005). Submitted workflows execute under Luban CI's own `luban-ci-sa`,
+  whose credentials the server never holds (FR-S2-021, AC-S2-011).
+- **No added privilege** (S3): the bootstrap is a workflow *submission* (the S2
+  verb already granted) and the readiness read only needs `get` on the status
+  ConfigMap (an S1 read verb). S3 adds **no** mutating verb and no `secrets`
+  access (FR-S3-041, Art. V); the Git token is used inside the workflow under
+  `luban-ci-sa`, never by the server (FR-S3-042). `bootstrap_platform` is gated
+  behind a coarse `platform:admin` scope, with platform RBAC remaining the source
+  of truth (FR-S3-040, Art. II).
 
 ## \[0.1.0] - 2026-12-17
 
@@ -143,5 +229,5 @@ both human operators and autonomous AIOps agents.
 ### Docs
 
 - Added `docs/spec/constitution.md`, `docs/spec/product-spec.md`, and the S0
-  stage artifacts (`s0-foundations.spec.md`, `s0-foundations.plan.md`,
-  `s0-foundations.tasks.md`).
+  stage artifacts (`s0-foundations/spec.md`, `s0-foundations/plan.md`,
+  `s0-foundations/tasks.md`).

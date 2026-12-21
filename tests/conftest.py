@@ -31,11 +31,19 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_DIR = REPO_ROOT / "shared" / "contracts" / "schemas"
 
 
-class FakePlatformClient:
-    """In-memory ``PlatformClient`` so S1 read tests need no cluster.
+def _parse_label_selector(selector: str) -> dict[str, str]:
+    """Parse a Kubernetes ``key=value,key2=value2`` label selector (equality only)."""
+    pairs = (pair.split("=", 1) for pair in selector.split(",") if "=" in pair)
+    return {key: value for key, value in pairs}
 
-    Every read records its call so tests can assert *what* was queried, and
-    per-namespace maps make tenant-isolation negative tests explicit.
+
+class FakePlatformClient:
+    """In-memory ``PlatformClient`` so the read/write tests need no cluster.
+
+    Every read and write records its call so tests can assert *what* was queried
+    or created, and per-namespace maps make tenant-isolation negative tests
+    explicit. Created workflows are stored so a submit is observable via
+    ``get_workflow``/``list_workflows``.
     """
 
     def __init__(
@@ -51,25 +59,65 @@ class FakePlatformClient:
         self._cluster_map = (
             cluster_map if cluster_map is not None else {"snd": "https://snd.example"}
         )
-        self._workflows = workflows or {}
+        self._workflows = {name: list(items) for name, items in (workflows or {}).items()}
         self._applications = applications or {}
         self._appprojects = appprojects or {}
         self._configmaps = configmaps or {}
         self._namespaces = namespaces or []
         self.calls: list[tuple] = []
+        self._created = 0
 
     def cluster_map(self) -> dict[str, str]:
         return dict(self._cluster_map)
 
     def list_workflows(self, namespace: str, *, label_selector: str | None = None) -> list[dict]:
         self.calls.append(("list_workflows", namespace, label_selector))
-        return list(self._workflows.get(namespace, []))
+        items = list(self._workflows.get(namespace, []))
+        if label_selector is None:
+            return items
+        wanted = _parse_label_selector(label_selector)
+        return [
+            item
+            for item in items
+            if all(
+                str((item.get("metadata") or {}).get("labels", {}).get(key)) == value
+                for key, value in wanted.items()
+            )
+        ]
 
     def get_workflow(self, namespace: str, name: str) -> dict:
         self.calls.append(("get_workflow", namespace, name))
         for workflow in self._workflows.get(namespace, []):
             if (workflow.get("metadata") or {}).get("name") == name:
                 return workflow
+        raise TargetNotFound(f"workflow '{name}' not found in '{namespace}'")
+
+    def create_workflow(self, namespace: str, manifest: dict) -> dict:
+        self.calls.append(("create_workflow", namespace, manifest))
+        self._created += 1
+        metadata = dict(manifest.get("metadata") or {})
+        name = metadata.get("name") or f"{metadata.get('generateName') or 'workflow-'}{self._created:05d}"
+        workflow = {
+            "metadata": {
+                **metadata,
+                "name": name,
+                "namespace": namespace,
+                "labels": dict(metadata.get("labels") or {}),
+            },
+            "spec": manifest.get("spec") or {},
+            "status": {"phase": "Pending"},
+        }
+        self._workflows.setdefault(namespace, []).append(workflow)
+        return workflow
+
+    def terminate_workflow(self, namespace: str, name: str) -> None:
+        self.calls.append(("terminate_workflow", namespace, name))
+        for workflow in self._workflows.get(namespace, []):
+            if (workflow.get("metadata") or {}).get("name") == name:
+                status = workflow.setdefault("status", {})
+                status["phase"] = "Failed"
+                status["message"] = "workflow terminated"
+                return
         raise TargetNotFound(f"workflow '{name}' not found in '{namespace}'")
 
     def list_applications(self, namespace: str) -> list[dict]:
@@ -96,6 +144,43 @@ class FakePlatformClient:
 def fake_platform():
     """Factory returning an in-memory ``PlatformClient`` (``FakePlatformClient``)."""
     return FakePlatformClient
+
+
+# The platform status marker the bootstrap workflow writes on success (S3). It
+# lives in the Luban CI namespace under the configured marker name.
+MARKER_NAMESPACE = "luban-ci"
+MARKER_NAME = "luban-platform-status"
+
+
+def platform_status_marker(**data: str) -> dict:
+    """The marker ConfigMap payload (its presence means readiness → true)."""
+    return {
+        "data": {
+            "git_organization": "metasync",
+            "infra_ci_repo": "luban-infra-ci",
+            "infra_cd_repo": "luban-infra-cd",
+            "bootstrapped_at": "2026-12-20T14:29:41Z",
+            **data,
+        }
+    }
+
+
+@pytest.fixture()
+def bootstrapped_platform(fake_platform):
+    """Factory returning a ``FakePlatformClient`` whose status marker is present.
+
+    Used by tests that exercise a project-scoped write's apply path, which now
+    requires the platform to be bootstrapped (FR-S3-030).
+    """
+
+    def _make(**kwargs) -> FakePlatformClient:
+        configmaps = dict(kwargs.pop("configmaps", None) or {})
+        configmaps.setdefault(
+            (MARKER_NAMESPACE, MARKER_NAME), platform_status_marker()
+        )
+        return fake_platform(configmaps=configmaps, **kwargs)
+
+    return _make
 
 
 @pytest.fixture(scope="session")

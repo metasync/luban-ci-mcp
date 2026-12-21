@@ -1,13 +1,13 @@
 # Tasks — S1.5 GitOps Deployment
 
 - **Stage:** S1.5
-- **Spec:** [s1.5-gitops-deployment.spec.md](s1.5-gitops-deployment.spec.md)
-- **Plan:** [s1.5-gitops-deployment.plan.md](s1.5-gitops-deployment.plan.md)
+- **Spec:** [S1.5 spec](spec.md)
+- **Plan:** [S1.5 plan](plan.md)
 - **Status:** Verified
 
 Every task references the requirement(s) it satisfies. A task is done only when its "Done when" condition holds.
 
-Status markers: ⬜ todo · 🚧 doing · ✅ done (see [Status tracking](../../README.md#status-tracking)).
+Status markers: ⬜ todo · 🚧 doing · ✅ done (see [Status tracking](../../../README.md#status-tracking)).
 
 ## Progress
 

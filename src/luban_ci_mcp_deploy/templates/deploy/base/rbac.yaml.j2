@@ -1,11 +1,14 @@
 # Least-privilege RBAC.
 #
 # S0 granted the ServiceAccount only the ability to read its own configuration
-# (namespace Role). S1 adds a read-only ClusterRole so the server can observe
-# workflow runs, the ArgoCD application inventory and tenant namespaces
-# (FR-S1-010). It grants get/list/watch ONLY — never a mutating verb, and never
-# access to `secrets` (Art. V, AC-S1-002). The narrowly-scoped workflow-submit
-# permission is still deferred to S2.
+# (namespace Role). S1 added a ClusterRole so the server can observe workflow
+# runs, the ArgoCD application inventory and tenant namespaces (FR-S1-010). S2
+# extends that same ClusterRole with the minimum workflow-submit verbs: `create`
+# (plus the already-granted get/list/watch) on `workflows`, and `get` on the
+# referenced `workflowtemplates` (FR-S2-020). No `secrets` access, and no
+# mutating verb on any resource beyond that one submit verb (Art. V, AC-S2-005).
+# The submitted workflow executes under Luban CI's own `luban-ci-sa`, which the
+# server never assumes or holds credentials for (FR-S2-021, AC-S2-011).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -34,8 +37,10 @@ metadata:
   name: {{ app }}-read
 rules:
   - apiGroups: ["argoproj.io"]
+    resources: ["workflows"]
+    verbs: ["create", "get", "list", "watch"]
+  - apiGroups: ["argoproj.io"]
     resources:
-      - workflows
       - workflowtemplates
       - clusterworkflowtemplates
       - applications

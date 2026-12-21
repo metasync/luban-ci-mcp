@@ -12,7 +12,7 @@ image:
   registry: harbor.luban.metasync.cc
   namespace: luban-ci
   name: luban-ci-mcp
-  tag: "0.1.0"
+  tag: "0.3.0"
 
 gitops:
   repo: https://github.com/metasync/luban-ci-mcp-gitops.git
@@ -33,15 +33,26 @@ app_config:
   LUBAN_CI_MCP_AUDIT_SINK: stderr
   LUBAN_CI_MCP_OTEL_SERVICE_NAME: luban-ci-mcp
   LUBAN_CI_MCP_SCHEMA_DIR: /app/shared/contracts/schemas
+  # S2: submit workflows via the Argo-backed operation backend, into the
+  # namespace that holds the WorkflowTemplates (FR-S2-010/013/015).
+  LUBAN_CI_MCP_OPERATION_BACKEND: argo
+  LUBAN_CI_MCP_WORKFLOW_SUBMIT_NAMESPACE: luban-ci
 
 environments:
   snd:
     namespace: snd-luban-ci-mcp
     host: snd-luban-ci-mcp.apps.k8s.orb.local
-    tag: "0.1.0"
+    tag: "0.3.0"
     replicas: 1
     app_config:
       LUBAN_CI_MCP_OTEL_SERVICE_NAME: luban-ci-mcp-snd
+      # Sandbox only: authentication is disabled here, so the local development
+      # identity needs explicit grants to exercise the write surface (S2/S3 M9
+      # acceptance). `platform:admin` gates the S3 bootstrap write. Not set for prd.
+      LUBAN_CI_MCP_DEFAULT_TENANTS: '["dwt"]'
+      LUBAN_CI_MCP_DEFAULT_ENVIRONMENTS: '["snd"]'
+      LUBAN_CI_MCP_DEFAULT_CLUSTERS: '["snd"]'
+      LUBAN_CI_MCP_DEFAULT_ROLES: '["platform:admin"]'
     sync:
       automated: true
       prune: true

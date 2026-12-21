@@ -1,20 +1,54 @@
-"""Operation abstraction and the S0 mock backend (FR-S0-050 … FR-S0-052).
+"""Operation abstraction: the S0 mock backend and the S2 Argo-backed backend.
 
-The ``OperationBackend`` interface is what the real Argo-backed implementation
-will satisfy in S2, so S2 is a backend swap rather than a rewrite.
+The ``OperationBackend`` interface is what the Argo-backed implementation
+satisfies in S2, so S2 is a backend swap rather than a rewrite (FR-S2-010).
 """
 
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 from .contracts import (
     Operation,
     OperationError,
+    OperationLinks,
     OperationStep,
     Target,
     utcnow,
 )
+from .tenancy import slugify_dns_label
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .config import Settings
+    from .platform import PlatformClient
+
+# Server-stamped workflow labels. The attribution/idempotency keys are
+# configurable (Settings); the rest are internal bookkeeping so an operation can
+# be reconstructed (tool, tenant scope) from the workflow alone (FR-S2-011/012).
+TOOL_LABEL = "luban.io/tool"
+PROJECT_LABEL = "luban.io/project"
+ENVIRONMENT_LABEL = "luban.io/environment"
+
+
+@dataclass(frozen=True)
+class WorkflowSubmission:
+    """The fully-resolved, server-side workflow to submit (FR-S2-030).
+
+    Produced by ``writes.render_submission`` so the plan (`render_plan`/
+    ``dry_run``) and the apply path can never diverge (FR-S2-032). It is what the
+    backend needs to build a ``Workflow`` and is not itself a caller-supplied
+    value — every field is resolved server-side.
+    """
+
+    tool: str
+    template: str
+    namespace: str
+    parameters: dict[str, str] = field(default_factory=dict)
+    labels: dict[str, str] = field(default_factory=dict)
+    steps: tuple[str, ...] = ()
+    cluster: str | None = None
 
 
 class OperationNotFound(Exception):
@@ -25,9 +59,21 @@ class OperationNotFound(Exception):
 
 @runtime_checkable
 class OperationBackend(Protocol):
-    """Trigger + observe interface. Backed by the mock in S0, Argo in S2."""
+    """Trigger + observe interface. Backed by the mock in S0, Argo in S2.
 
-    async def submit(self, *, tool: str, target: Target | None, steps: list[str]) -> Operation: ...
+    ``submission`` carries the rendered workflow (template/parameters/labels); the
+    mock ignores it and the Argo backend requires it. The four operations and the
+    ``Runtime.call`` pipeline are unchanged (FR-S2-010).
+    """
+
+    async def submit(
+        self,
+        *,
+        tool: str,
+        target: Target | None,
+        steps: list[str],
+        submission: WorkflowSubmission | None = None,
+    ) -> Operation: ...
 
     async def poll(self, operation_id: str) -> Operation: ...
 
@@ -48,7 +94,14 @@ class MockOperationBackend:
         self._operations: dict[str, Operation] = {}
         self._counter = 0
 
-    async def submit(self, *, tool: str, target: Target | None, steps: list[str]) -> Operation:
+    async def submit(
+        self,
+        *,
+        tool: str,
+        target: Target | None,
+        steps: list[str],
+        submission: WorkflowSubmission | None = None,
+    ) -> Operation:
         self._counter += 1
         operation_id = f"mock-{self._counter:06d}"
         now = utcnow()
@@ -110,3 +163,192 @@ class MockOperationBackend:
         if operation_id not in self._operations:
             raise OperationNotFound(operation_id)
         return self._operations[operation_id]
+
+
+# --- Argo-backed backend (FR-S2-010 … FR-S2-015) --------------------------
+
+# Workflow node/phase -> Operation phase. Argo has no native "partial": a
+# workflow that ended Failed with some nodes Succeeded is reported as ``partial``
+# so consumers handle the mixed outcome explicitly (Art. VIII, FR-S2-011).
+_NODE_PHASE = {
+    "Pending": "pending",
+    "Running": "running",
+    "Succeeded": "succeeded",
+    "Failed": "failed",
+    "Error": "failed",
+    "Skipped": "skipped",
+    "Omitted": "skipped",
+}
+
+
+def _steps_from_status(status: dict) -> list[OperationStep]:
+    """One ``OperationStep`` per workflow node, in a stable order (FR-S2-011)."""
+    nodes = status.get("nodes") or {}
+    steps: list[OperationStep] = []
+    for node in sorted(nodes.values(), key=lambda n: str(n.get("id") or n.get("name") or "")):
+        name = node.get("displayName") or node.get("name")
+        if not name:
+            continue
+        steps.append(
+            OperationStep(
+                name=str(name),
+                phase=_NODE_PHASE.get(str(node.get("phase")), "pending"),  # type: ignore[arg-type]
+                started_at=node.get("startedAt"),
+                finished_at=node.get("finishedAt"),
+                message=node.get("message"),
+            )
+        )
+    return steps
+
+
+def _map_phase(status: dict) -> str:
+    """Map an Argo workflow status onto ``Operation.phase`` (FR-S2-011)."""
+    phase = str(status.get("phase") or "").lower()
+    message = str(status.get("message") or "").lower()
+    if phase in ("", "pending"):
+        return "submitted"
+    if phase == "running":
+        return "running"
+    if phase == "succeeded":
+        return "succeeded"
+    if phase in ("failed", "error"):
+        if "terminate" in message or "cancel" in message:
+            return "cancelled"
+        node_phases = {str(node.get("phase")) for node in (status.get("nodes") or {}).values()}
+        if "Succeeded" in node_phases and ({"Failed", "Error"} & node_phases):
+            return "partial"
+        return "failed"
+    return "submitted"
+
+
+class ArgoOperationBackend:
+    """Argo-backed ``OperationBackend``: submit a ``Workflow`` and observe it.
+
+    Submissions carry a ``workflowTemplateRef`` (the server never re-implements
+    orchestration, Art. III) and are created server-side in the configured
+    namespace. ``operation_id`` is the workflow name; poll/result/cancel read it
+    back and map its phase onto the ``Operation`` contract (FR-S2-010/011/014).
+    """
+
+    def __init__(
+        self,
+        *,
+        platform_factory: Callable[[], "PlatformClient"],
+        settings: "Settings",
+        namespace: str | None = None,
+    ) -> None:
+        self._platform_factory = platform_factory
+        self._settings = settings
+        self._namespace = namespace or settings.workflow_submit_namespace
+        self._platform: "PlatformClient | None" = None
+
+    def _client(self) -> "PlatformClient":
+        if self._platform is None:
+            self._platform = self._platform_factory()
+        return self._platform
+
+    async def submit(
+        self,
+        *,
+        tool: str,
+        target: Target | None,
+        steps: list[str],
+        submission: WorkflowSubmission | None = None,
+    ) -> Operation:
+        if submission is None:  # pragma: no cover - guarded by the write handlers
+            raise ValueError("the Argo backend requires a rendered WorkflowSubmission")
+        client = self._client()
+        namespace = submission.namespace  # server-resolved (FR-S2-013)
+
+        key = submission.labels.get(self._settings.idempotency_label)
+        if key:
+            # Scope by tool as well as key: reusing a key across tools must not
+            # return a mismatched Operation (the workflow carries the tool label).
+            selector = f"{self._settings.idempotency_label}={key},{TOOL_LABEL}={submission.tool}"
+            existing = client.list_workflows(namespace, label_selector=selector)
+            if existing:
+                return self._operation(existing[0], namespace, tool=tool, target=target)
+
+        manifest = self._manifest(submission)
+        created = client.create_workflow(namespace, manifest)
+        return self._operation(created, namespace, tool=tool, target=target)
+
+    async def poll(self, operation_id: str) -> Operation:
+        workflow = self._client().get_workflow(self._namespace, operation_id)
+        return self._operation(workflow, self._namespace)
+
+    async def result(self, operation_id: str) -> Operation:
+        return await self.poll(operation_id)
+
+    async def cancel(self, operation_id: str) -> Operation:
+        client = self._client()
+        client.terminate_workflow(self._namespace, operation_id)
+        operation = self._operation(client.get_workflow(self._namespace, operation_id), self._namespace)
+        if operation.phase not in ("succeeded", "failed", "partial", "cancelled"):
+            now = utcnow()
+            operation.phase = "cancelled"
+            operation.updated_at = now
+            operation.finished_at = now
+        return operation
+
+    # -- helpers ---------------------------------------------------------
+
+    def _manifest(self, submission: WorkflowSubmission) -> dict:
+        return {
+            "apiVersion": "argoproj.io/v1alpha1",
+            "kind": "Workflow",
+            "metadata": {
+                "generateName": f"{slugify_dns_label(submission.tool) or 'luban'}-",
+                "namespace": submission.namespace,
+                "labels": dict(submission.labels),
+            },
+            "spec": {
+                "workflowTemplateRef": {"name": submission.template},
+                "arguments": {
+                    "parameters": [
+                        {"name": name, "value": value}
+                        for name, value in sorted(submission.parameters.items())
+                    ]
+                },
+            },
+        }
+
+    def _operation(
+        self,
+        workflow: dict,
+        namespace: str,
+        *,
+        tool: str | None = None,
+        target: Target | None = None,
+    ) -> Operation:
+        metadata = workflow.get("metadata") or {}
+        status = workflow.get("status") or {}
+        labels = metadata.get("labels") or {}
+        name = str(metadata.get("name") or "")
+        resolved_target = target or self._target_from_labels(labels)
+        now = utcnow()
+        return Operation(
+            operation_id=name,
+            tool=str(labels.get(TOOL_LABEL) or tool or ""),
+            phase=_map_phase(status),  # type: ignore[arg-type]
+            target=resolved_target,
+            submitted_at=status.get("startedAt") or now,
+            updated_at=now,
+            finished_at=status.get("finishedAt"),
+            steps=_steps_from_status(status),
+            links=self._links(namespace, name),
+        )
+
+    def _target_from_labels(self, labels: dict) -> Target | None:
+        project = labels.get(PROJECT_LABEL)
+        environment = labels.get(ENVIRONMENT_LABEL)
+        if project is None and environment is None:
+            return None
+        return Target(project=project, environment=environment)  # type: ignore[arg-type]
+
+    def _links(self, namespace: str, name: str) -> OperationLinks | None:
+        base = self._settings.workflow_ui_base_url
+        if not base or not name:
+            return None
+        root = f"{base.rstrip('/')}/workflows/{namespace}/{name}"
+        return OperationLinks(workflow_url=root, logs_url=f"{root}?tab=logs")

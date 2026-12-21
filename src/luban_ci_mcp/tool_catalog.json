@@ -1,5 +1,5 @@
 {
-  "catalog_version": "0.2.0",
+  "catalog_version": "0.4.0",
   "tools": [
     {
       "name": "whoami",
@@ -197,6 +197,371 @@
         }
       },
       "result_schema": { "$ref": "cluster-config.schema.json" }
+    },
+    {
+      "name": "platform_status",
+      "kind": "tool",
+      "title": "Platform status",
+      "description": "Report whether the Luban platform infrastructure is bootstrapped, resolved server-side from a platform status marker or, failing that, workflow history. Never silently 'true': the source and confidence of the resolution are reported so a caller can self-order before a project write.",
+      "risk_tier": "read_only",
+      "operation_kind": "inline",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": false,
+      "environment_scope": "none",
+      "mutates": [],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "result_schema": { "$ref": "platform-status.schema.json" }
+    },
+    {
+      "name": "render_plan",
+      "kind": "tool",
+      "title": "Render plan",
+      "description": "Return the exact workflow a submit capability would run (template, namespace, parameters, attribution labels) without mutating anything. In-process, deterministic, and the 'plan' half of plan/apply.",
+      "risk_tier": "read_only",
+      "operation_kind": "inline",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "any",
+      "mutates": [],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tool"],
+        "properties": {
+          "tool": {
+            "type": "string",
+            "enum": [
+              "bootstrap_platform",
+              "setup_project",
+              "setup_python_app",
+              "setup_dagster_platform",
+              "setup_dagster_gateway",
+              "setup_dagster_code_location",
+              "setup_dagster_dbt_code_location",
+              "register_location",
+              "register_platform"
+            ]
+          },
+          "project": { "type": "string" },
+          "project_name": { "type": "string" },
+          "environment": { "type": "string", "enum": ["snd", "prd"] },
+          "cluster": { "type": "string" },
+          "app_name": { "type": "string" },
+          "environments": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["snd", "prd"] }
+          },
+          "git_organization": { "type": "string" },
+          "git_provider": { "type": "string", "enum": ["github", "azure", "ado"] },
+          "admin_group": { "type": "string" },
+          "developer_group": { "type": "string" },
+          "registry_visibility": { "type": "string", "enum": ["public", "private"] },
+          "setup_source_repo": { "type": "string", "enum": ["yes", "no"] },
+          "register_in_gateway": { "type": "string", "enum": ["yes", "no"] },
+          "dagster_platform_project": { "type": "string" },
+          "dagster_platform_app": { "type": "string" },
+          "dagster_gateway_project": { "type": "string" },
+          "dagster_gateway_app": { "type": "string" },
+          "platform_access_groups": { "type": "string" },
+          "default_env": {
+            "type": "string",
+            "enum": ["development", "sandbox", "production"]
+          },
+          "idempotency_key": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "render-plan.schema.json" }
+    },
+    {
+      "name": "bootstrap_platform",
+      "kind": "tool",
+      "title": "Bootstrap platform",
+      "description": "Submit the org-scoped platform bring-up workflow (init-ci-repo, init-cd-repo, write-status-marker) that creates the shared infra-ci/infra-cd repositories and writes the platform-status marker. One-time per organization and idempotent; gated behind the platform:admin scope. Returns an Operation.",
+      "risk_tier": "mutating_infra",
+      "operation_kind": "argo_workflow",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": false,
+      "required_scope": "platform:admin",
+      "environment_scope": "none",
+      "mutates": ["git"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "git_organization": { "type": "string" },
+          "git_provider": { "type": "string", "enum": ["github", "azure", "ado"] },
+          "project_name": { "type": "string" },
+          "dry_run": { "type": "boolean", "default": false },
+          "idempotency_key": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "operation.schema.json" }
+    },
+    {
+      "name": "setup_project",
+      "kind": "tool",
+      "title": "Set up project",
+      "description": "Submit the project-setup workflow (Git repo, Harbor project, CI infra, ArgoCD project, namespaces). Returns an Operation.",
+      "risk_tier": "mutating_snd",
+      "operation_kind": "argo_workflow",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "snd",
+      "mutates": ["git", "harbor", "kubernetes", "argocd"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project"],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "environments": {
+            "type": "array",
+            "items": { "type": "string", "enum": ["snd", "prd"] }
+          },
+          "environment": { "type": "string", "enum": ["snd", "prd"] },
+          "cluster": { "type": "string" },
+          "git_organization": { "type": "string" },
+          "git_provider": { "type": "string", "enum": ["github", "azure", "ado"] },
+          "admin_group": { "type": "string" },
+          "developer_group": { "type": "string" },
+          "registry_visibility": { "type": "string", "enum": ["public", "private"] },
+          "dry_run": { "type": "boolean", "default": false },
+          "idempotency_key": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "operation.schema.json" }
+    },
+    {
+      "name": "setup_python_app",
+      "kind": "tool",
+      "title": "Set up Python application",
+      "description": "Submit the Python-application setup workflow (GitOps repo, ArgoCD app, source repo). Returns an Operation.",
+      "risk_tier": "mutating_snd",
+      "operation_kind": "argo_workflow",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "snd",
+      "mutates": ["git", "kubernetes", "argocd"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project", "app_name"],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "app_name": { "type": "string", "minLength": 1 },
+          "environment": { "type": "string", "enum": ["snd", "prd"] },
+          "cluster": { "type": "string" },
+          "git_organization": { "type": "string" },
+          "git_provider": { "type": "string", "enum": ["github", "azure", "ado"] },
+          "setup_source_repo": { "type": "string", "enum": ["yes", "no"] },
+          "dry_run": { "type": "boolean", "default": false },
+          "idempotency_key": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "operation.schema.json" }
+    },
+    {
+      "name": "setup_dagster_platform",
+      "kind": "tool",
+      "title": "Set up Dagster platform",
+      "description": "Submit the Dagster-platform setup workflow (GitOps repo, protected auth, ArgoCD app, optional gateway registration). Returns an Operation.",
+      "risk_tier": "mutating_snd",
+      "operation_kind": "argo_workflow",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "snd",
+      "mutates": ["git", "kubernetes", "argocd", "keycloak"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project"],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "app_name": { "type": "string" },
+          "environment": { "type": "string", "enum": ["snd", "prd"] },
+          "cluster": { "type": "string" },
+          "git_organization": { "type": "string" },
+          "git_provider": { "type": "string", "enum": ["github", "azure", "ado"] },
+          "setup_source_repo": { "type": "string", "enum": ["yes", "no"] },
+          "register_in_gateway": { "type": "string", "enum": ["yes", "no"] },
+          "dagster_gateway_project": { "type": "string" },
+          "dagster_gateway_app": { "type": "string" },
+          "platform_access_groups": { "type": "string" },
+          "dry_run": { "type": "boolean", "default": false },
+          "idempotency_key": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "operation.schema.json" }
+    },
+    {
+      "name": "setup_dagster_gateway",
+      "kind": "tool",
+      "title": "Set up Dagster gateway",
+      "description": "Submit the Dagster-gateway setup workflow (GitOps repo, protected auth, ArgoCD app). Returns an Operation.",
+      "risk_tier": "mutating_snd",
+      "operation_kind": "argo_workflow",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "snd",
+      "mutates": ["git", "kubernetes", "argocd", "keycloak"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project"],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "app_name": { "type": "string" },
+          "environment": { "type": "string", "enum": ["snd", "prd"] },
+          "cluster": { "type": "string" },
+          "git_organization": { "type": "string" },
+          "git_provider": { "type": "string", "enum": ["github", "azure", "ado"] },
+          "dry_run": { "type": "boolean", "default": false },
+          "idempotency_key": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "operation.schema.json" }
+    },
+    {
+      "name": "setup_dagster_code_location",
+      "kind": "tool",
+      "title": "Set up Dagster code location",
+      "description": "Submit the Dagster code-location setup workflow (GitOps repo, ArgoCD app, code-location registration). Returns an Operation.",
+      "risk_tier": "mutating_snd",
+      "operation_kind": "argo_workflow",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "snd",
+      "mutates": ["git", "kubernetes", "argocd"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project", "app_name"],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "app_name": { "type": "string", "minLength": 1 },
+          "environment": { "type": "string", "enum": ["snd", "prd"] },
+          "cluster": { "type": "string" },
+          "git_organization": { "type": "string" },
+          "git_provider": { "type": "string", "enum": ["github", "azure", "ado"] },
+          "setup_source_repo": { "type": "string", "enum": ["yes", "no"] },
+          "dagster_platform_project": { "type": "string" },
+          "dagster_platform_app": { "type": "string" },
+          "dry_run": { "type": "boolean", "default": false },
+          "idempotency_key": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "operation.schema.json" }
+    },
+    {
+      "name": "setup_dagster_dbt_code_location",
+      "kind": "tool",
+      "title": "Set up dbt/StarRocks code location",
+      "description": "Submit the dbt/StarRocks code-location setup workflow (GitOps repo, ArgoCD app, code-location registration, dbt target). Returns an Operation.",
+      "risk_tier": "mutating_snd",
+      "operation_kind": "argo_workflow",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "snd",
+      "mutates": ["git", "kubernetes", "argocd"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project", "app_name"],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "app_name": { "type": "string", "minLength": 1 },
+          "environment": { "type": "string", "enum": ["snd", "prd"] },
+          "cluster": { "type": "string" },
+          "git_organization": { "type": "string" },
+          "git_provider": { "type": "string", "enum": ["github", "azure", "ado"] },
+          "setup_source_repo": { "type": "string", "enum": ["yes", "no"] },
+          "default_env": {
+            "type": "string",
+            "enum": ["development", "sandbox", "production"]
+          },
+          "dagster_platform_project": { "type": "string" },
+          "dagster_platform_app": { "type": "string" },
+          "dry_run": { "type": "boolean", "default": false },
+          "idempotency_key": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "operation.schema.json" }
+    },
+    {
+      "name": "register_location",
+      "kind": "tool",
+      "title": "Register code location",
+      "description": "Submit the thin register-location workflow to (re-)register a Dagster code location with its platform. The Git mutation happens inside the workflow; the server never shells out. Returns an Operation.",
+      "risk_tier": "mutating_snd",
+      "operation_kind": "argo_workflow",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "snd",
+      "mutates": ["git", "kubernetes"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project", "app_name"],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "app_name": { "type": "string", "minLength": 1 },
+          "environment": { "type": "string", "enum": ["snd", "prd"] },
+          "cluster": { "type": "string" },
+          "git_organization": { "type": "string" },
+          "git_provider": { "type": "string", "enum": ["github", "azure", "ado"] },
+          "dagster_platform_project": { "type": "string" },
+          "dagster_platform_app": { "type": "string" },
+          "dry_run": { "type": "boolean", "default": false },
+          "idempotency_key": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "operation.schema.json" }
+    },
+    {
+      "name": "register_platform",
+      "kind": "tool",
+      "title": "Register platform",
+      "description": "Submit the thin register-platform workflow to register a Dagster platform with the gateway. The Git mutation happens inside the workflow; the server never shells out. Returns an Operation.",
+      "risk_tier": "mutating_snd",
+      "operation_kind": "argo_workflow",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "snd",
+      "mutates": ["git", "kubernetes"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project"],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "app_name": { "type": "string" },
+          "environment": { "type": "string", "enum": ["snd", "prd"] },
+          "cluster": { "type": "string" },
+          "git_organization": { "type": "string" },
+          "git_provider": { "type": "string", "enum": ["github", "azure", "ado"] },
+          "dagster_gateway_project": { "type": "string" },
+          "dagster_gateway_app": { "type": "string" },
+          "platform_access_groups": { "type": "string" },
+          "dry_run": { "type": "boolean", "default": false },
+          "idempotency_key": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "operation.schema.json" }
     }
   ]
 }

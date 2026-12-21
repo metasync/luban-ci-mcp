@@ -29,8 +29,8 @@
     },
     "RiskTier": {
       "type": "string",
-      "description": "Blast-radius classification. read_only = no mutation; mutating_snd = sandbox-affecting; mutating_prod = production-affecting; destructive = irreversible.",
-      "enum": ["read_only", "mutating_snd", "mutating_prod", "destructive"]
+      "description": "Blast-radius classification. read_only = no mutation; mutating_snd = sandbox-affecting; mutating_infra = org-scoped platform bring-up that affects shared infrastructure but targets no single environment; mutating_prod = production-affecting; destructive = irreversible.",
+      "enum": ["read_only", "mutating_snd", "mutating_infra", "mutating_prod", "destructive"]
     },
     "EnvironmentScope": {
       "type": "string",
@@ -80,6 +80,10 @@
         "tenant_scoped": {
           "type": "boolean",
           "description": "Whether the tool operates within a single Luban project/tenant."
+        },
+        "required_scope": {
+          "type": "string",
+          "description": "A coarse authorization scope a principal must hold (e.g. platform:admin) in addition to tenant/environment/cluster grants. Resolved by the PolicyDecisionProvider; the platform RBAC remains the source of truth."
         },
         "environment_scope": { "$ref": "#/$defs/EnvironmentScope" },
         "mutates": {

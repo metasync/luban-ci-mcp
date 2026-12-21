@@ -24,10 +24,17 @@ from .contracts import (
 )
 from .identity import AuthorizationError, authorize
 from .observability import AuditEmitter, arguments_digest, init_tracing
-from .operations import MockOperationBackend, OperationBackend, OperationNotFound
+from .operations import (
+    ArgoOperationBackend,
+    MockOperationBackend,
+    OperationBackend,
+    OperationNotFound,
+)
 from .platform import KubernetesPlatformClient, PlatformClient, PlatformError
 from .policies import AllowAllPolicy, PolicyDecisionProvider
+from .readiness import clear_advisory, current_advisory
 from .reads import READ_HANDLERS
+from .writes import WRITE_HANDLERS
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +63,7 @@ HANDLERS: dict[str, Handler] = {
     "whoami": _whoami,
     "get_operation": _get_operation,
     **READ_HANDLERS,
+    **WRITE_HANDLERS,
 }
 
 
@@ -106,6 +114,7 @@ class Runtime:
         arguments: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         arguments = arguments or {}
+        clear_advisory()  # a per-invocation advisory never leaks across calls
         entry = self.catalog.get(name)
         if entry is None:
             raise CapabilityNotFound(name)
@@ -257,6 +266,7 @@ class Runtime:
             operation_id=operation_id,
             result_status=result_status,  # type: ignore[arg-type]
             arguments_digest=arguments_digest(arguments),
+            advisory=current_advisory(),
             trace_id=trace_id,
         )
         self.audit.emit(event)
@@ -271,7 +281,7 @@ def _extract_target(arguments: dict[str, Any]) -> Target | None:
 
 def build_runtime(settings: Settings) -> Runtime:
     catalog = load_catalog(settings.catalog_path, settings.schema_dir)
-    return Runtime(
+    runtime = Runtime(
         settings=settings,
         catalog=catalog,
         backend=MockOperationBackend(),
@@ -279,3 +289,13 @@ def build_runtime(settings: Settings) -> Runtime:
         audit=AuditEmitter(settings.audit_sink),
         tracer=init_tracing(settings),
     )
+    # Backend selection by configuration (FR-S2-015). The Argo-backed backend
+    # shares the runtime's single platform client, so reads and writes talk to
+    # the cluster through the same in-cluster identity (Art. V). No handler
+    # branches on which backend is live.
+    if settings.operation_backend == "argo":
+        runtime.backend = ArgoOperationBackend(
+            platform_factory=runtime.platform_client,
+            settings=settings,
+        )
+    return runtime

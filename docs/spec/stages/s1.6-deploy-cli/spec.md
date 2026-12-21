@@ -3,9 +3,9 @@
 - **Version:** 0.1.0
 - **Stage:** S1.6
 - **Status:** Verified
-- **Constitution:** [../constitution.md](../constitution.md)
-- **Product spec:** [../product-spec.md](../product-spec.md)
-- **Predecessor:** [s1.5-gitops-deployment.spec.md](s1.5-gitops-deployment.spec.md) — Verified (**superseded** by this stage's delivery model)
+- **Constitution:** [../constitution.md](../../constitution.md)
+- **Product spec:** [../product-spec.md](../../product-spec.md)
+- **Predecessor:** [S1.5 spec](../s1.5-gitops-deployment/spec.md) — Verified (**superseded** by this stage's delivery model)
 
 ## 1. Stage goal
 
@@ -108,7 +108,7 @@ where it is stored* (Art. III).
 ## 7. Assumptions & dependencies
 
 - `kustomize` available locally (for verification).
-- The suite's GitOps conventions (`<app>-gitops` repo, `<env>-<project>` naming, Gateway API `HTTPRoute`) as captured in the [S1.5 plan](s1.5-gitops-deployment.plan.md).
+- The suite's GitOps conventions (`<app>-gitops` repo, `<env>-<project>` naming, Gateway API `HTTPRoute`) as captured in the [S1.5 plan](../s1.5-gitops-deployment/plan.md).
 - A separate app-gitops git working directory; the tree is committed there by the operator/CI, **not** by this CLI.
 - A templating dependency (`jinja2`) is acceptable for the sub-package.
 

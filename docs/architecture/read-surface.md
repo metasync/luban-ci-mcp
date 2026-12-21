@@ -2,7 +2,7 @@
 
 S1 turns `luban-ci-mcp` from a walking skeleton into a **governed read/observation
 surface** over a live Luban CI cluster (see
-[../spec/stages/s1-read-only.spec.md](../spec/stages/s1-read-only.spec.md)). This
+[../spec/stages/s1-read-only/spec.md](../spec/stages/s1-read-only/spec.md)). This
 note covers where the data comes from, how the target cluster is chosen, and how
 failures behave. The tenant model is described separately in
 [../concepts/tenancy.md](../concepts/tenancy.md).

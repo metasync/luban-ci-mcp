@@ -83,6 +83,40 @@ class Settings(BaseSettings):
     # Upper bound of the (TTL-bounded) workflow retention window, echoed to callers.
     workflow_retention_window_hours: int = Field(default=24, ge=0)
 
+    # --- S2 sandbox write surface (FR-S2-010 … FR-S2-015, FR-S2-030 … FR-S2-041) ---
+    # Which OperationBackend is live. Tests/local runs keep the mock; production
+    # selects the Argo-backed backend. No handler branches on this (FR-S2-015).
+    operation_backend: Literal["mock", "argo"] = "mock"
+    # Namespace the submitted Workflow objects are created in. Resolved server-side
+    # from configuration — a caller-supplied namespace is rejected (FR-S2-013).
+    # WorkflowTemplates are namespaced, so submissions must land beside them.
+    workflow_submit_namespace: str = "luban-ci"
+    # Attribution + idempotency labels stamped on every submitted workflow
+    # (FR-S2-012). Label keys are configuration so a deployment can align them
+    # with the platform's conventions.
+    attribution_requested_by_label: str = "luban.io/requested-by"
+    attribution_on_behalf_of_label: str = "luban.io/on-behalf-of"
+    idempotency_label: str = "luban.io/idempotency-key"
+    # Optional Argo Workflows UI base URL; when set, submissions expose
+    # `links.workflow_url`/`links.logs_url` (FR-S2-011).
+    workflow_ui_base_url: str | None = None
+
+    # --- S3 platform bootstrap & readiness (FR-S3-010 … FR-S3-042) ---
+    # The platform-maintained status marker ConfigMap. Its presence is the
+    # authoritative readiness signal (FR-S3-011); it is read from the Luban CI
+    # namespace (`platform_luban_config_namespace`).
+    platform_status_configmap: str = "luban-platform-status"
+    # The `platform:admin` scope a principal must hold to run `bootstrap_platform`
+    # (FR-S3-040). Enforced as a coarse guard; platform RBAC stays the truth.
+    platform_admin_scope: str = "platform:admin"
+    # Bounded, config-derived defaults for the org-scoped bring-up (FR-S3-021).
+    bootstrap_default_git_provider: str = "azure"
+    bootstrap_project_name: str = "luban-infra"
+    bootstrap_default_git_organization: str = ""
+    # Roles applied to the local-development identity when authentication is
+    # disabled, so the `platform:admin` scope can be exercised locally (FR-S3-040).
+    default_roles: list[str] = Field(default_factory=list)
+
     # --- Observability (FR-S0-061) ---
     otel_service_name: str = "luban-ci-mcp"
     otel_exporter_otlp_endpoint: str | None = None

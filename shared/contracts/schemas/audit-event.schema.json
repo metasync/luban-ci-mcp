@@ -14,7 +14,7 @@
     "target": { "$ref": "#/$defs/Target" },
     "risk_tier": {
       "type": "string",
-      "enum": ["read_only", "mutating_snd", "mutating_prod", "destructive"]
+      "enum": ["read_only", "mutating_snd", "mutating_infra", "mutating_prod", "destructive"]
     },
     "decision": { "$ref": "#/$defs/Decision" },
     "operation_id": {
@@ -28,6 +28,10 @@
     "arguments_digest": {
       "type": "string",
       "description": "Hash of the invocation arguments, to record what was requested without storing sensitive values verbatim."
+    },
+    "advisory": {
+      "type": "string",
+      "description": "A non-fatal advisory recorded when the invocation proceeded under reduced confidence (e.g. a heuristic readiness check)."
     },
     "trace_id": {
       "type": "string",

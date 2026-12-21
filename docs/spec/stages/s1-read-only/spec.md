@@ -3,9 +3,9 @@
 - **Version:** 0.1.0
 - **Stage:** S1
 - **Status:** Implemented
-- **Constitution:** [../constitution.md](../constitution.md)
-- **Product spec:** [../product-spec.md](../product-spec.md)
-- **Predecessor:** [s0-foundations.spec.md](s0-foundations.spec.md) — Verified
+- **Constitution:** [../constitution.md](../../constitution.md)
+- **Product spec:** [../product-spec.md](../../product-spec.md)
+- **Predecessor:** [S0 spec](../s0-foundations/spec.md) — Verified
 
 ## 1. Stage goal
 

@@ -76,7 +76,7 @@ A single internal interface — `submit / poll / cancel / result` — backs ever
 | promote snd→prd | `luban-promotion-template` |
 | `register-location` / `register-platform` | **new thin `WorkflowTemplate`s** (they mutate GitOps repos; no CLI shell-outs) |
 | build operations | reuse the existing **webhook / dispatcher** path; never submit kpack directly |
-| `dry-run` / `config` render | **in-process, read-only** (no cluster round-trip) — the "plan" half of plan/apply |
+| `dry-run` / `config` render | **in-process, read-only** (no mutation, no workflow submission) — the "plan" half of plan/apply |
 
 ### 7.3 Tool-surface model
 
@@ -118,7 +118,8 @@ Full SDD increments (spec / plan / tasks) are authored per stage under `spec/sta
 | **S1.5 — GitOps Deployment** | Delivery-only: Kustomize base + `snd`/`prd` overlays reconciled by ArgoCD, env-scoped naming (`<env>-luban-ci-mcp`), and a suite-standard `Makefile`/`Makefile.env` so `make build`/`make deploy` are uniform across the Luban suite. Adds no capability. |
 | **S1.6 — Deployment Generator** | Delivery-only: the `deployer` CLI renders the GitOps tree from a committed `deploy.yaml` into a separate app-gitops repo (init/render/diff; deterministic; `-f`/`-o`; no git operations); supersedes S1.5's in-repo committed `deploy/`. Adds no capability. |
 | **S2 — Sandbox writes** | In-process template `render-plan` (the plan half of plan/apply); submit setup workflows + new `register-*` templates; async handles + status. |
-| **S3 — Governed prod** | Promote→prd, infra verbs, risk tiers + run-time authorization + audit hardening + per-principal identity. |
+| **S3 — Platform bootstrap & readiness** | Read-only `platform_status` readiness (status marker + workflow-history heuristic); governed `bootstrap_platform` bring-up of the shared infra repos through the S2 submission path; fail-fast project-write precondition (`PLATFORM_NOT_BOOTSTRAPPED`); `platform:admin` scope; the `mutating_infra` risk tier. |
+| **S3.5 — Governed prod** | The remainder of the original S3: promote→prd, `mutating_prod`/`destructive`, run-time authorization, rate limiting, per-principal identity, audit hardening. |
 | **S4 — Multi-cluster** | Cluster dimension end to end. |
 | **S5 — AIOps integration** | Register behind the AIOps tool-gateway / mcp-broker; delegate policy to `policy-center`. |
 
