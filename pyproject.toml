@@ -1,6 +1,6 @@
 [project]
 name = "luban-ci-mcp"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Governed MCP server exposing Luban CI operations to human operators and AIOps agents"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -35,6 +35,11 @@ deployer = "luban_ci_mcp_deploy.cli:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+# Single source of truth for the distribution (server) version: read from the
+# server package. Bump `__version__` in src/luban_ci_mcp/__init__.py only.
+path = "src/luban_ci_mcp/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/luban_ci_mcp", "src/luban_ci_mcp_deploy"]

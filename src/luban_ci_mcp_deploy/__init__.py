@@ -5,4 +5,7 @@ This sub-package is intentionally independent of the server runtime
 without touching the server (S1.6, FR-S1.6-010/011).
 """
 
+# Single source of truth for the deployer version. It is deliberately NOT derived
+# from ``luban_ci_mcp.__version__`` and is tracked on its own changelog
+# (``CHANGELOG.md`` in this package). Bump it here only.
 __version__ = "0.1.0"
