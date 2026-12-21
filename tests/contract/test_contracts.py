@@ -138,6 +138,45 @@ def test_audit_event_payloads_validate(validate, schemas: dict[str, dict]) -> No
         validate(event.model_dump(mode="json", exclude_none=True), schema)
 
 
+def test_audit_event_carries_policy_provenance_and_a_rate_limit_reason(
+    validate, schemas: dict[str, dict]
+) -> None:
+    """FR-S3.5-070: the schema accepts ``matched_rule`` and a rate-limit reason."""
+    schema = schemas["audit-event.schema.json"]
+    events = [
+        AuditEvent(
+            event_id="evt-3",
+            timestamp=utcnow(),
+            principal=Principal(subject="agent:promoter", kind="agent", agent_id="agent:promoter"),
+            tool="promote",
+            target=Target(project="demo", environment="prd"),
+            risk_tier="mutating_prod",
+            decision=Decision(
+                outcome="allow",
+                provider="local-config",
+                reason="matched policy rule 'allow-prod'",
+                matched_rule="allow-prod",
+            ),
+            operation_id="mock-000002",
+            result_status="succeeded",
+            arguments_digest="1" * 32,
+            trace_id="b" * 32,
+        ),
+        AuditEvent(
+            event_id="evt-4",
+            timestamp=utcnow(),
+            principal=Principal(subject="agent:spammer", kind="agent"),
+            tool="promote",
+            risk_tier="mutating_prod",
+            decision=Decision(outcome="allow", provider="local-config"),
+            result_status="rate_limited",
+            reason="rate limit exceeded; retry in 1.0s",
+        ),
+    ]
+    for event in events:
+        validate(event.model_dump(mode="json", exclude_none=True), schema)
+
+
 def test_invocation_response_envelopes_validate(validate, schemas: dict[str, dict]) -> None:
     root = schemas["tool-invocation.schema.json"]
     response_schema = {

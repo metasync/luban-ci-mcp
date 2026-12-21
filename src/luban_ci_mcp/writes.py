@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .contracts import IdentityContext, Precondition, RenderPlan, Target
+from .identity import effective_target, principal_key
 from .operations import (
     ENVIRONMENT_LABEL,
     PROJECT_LABEL,
@@ -198,6 +199,25 @@ def _bootstrap_params(
     }
 
 
+def _promote_params(
+    runtime: "Runtime", identity: IdentityContext, target: Target | None, arguments: dict
+) -> dict[str, str]:
+    """Bounded snd→prd promotion parameters (FR-S3.5-011).
+
+    Only the parameters the promotion template declares are produced: a
+    ``project_name`` (tenant-scoped) and ``app_name``, plus the server-resolved
+    ``git_organization``/``git_provider``. No free-form URL, namespace, or shell
+    string can reach the submission (Art. VIII). The environment is fixed to
+    ``prd`` by the runtime (FR-S3.5-012); the template takes no environment
+    parameter.
+    """
+    return {
+        "project_name": _project(target, arguments),
+        "app_name": _app_name(arguments),
+        **_common_git(arguments),
+    }
+
+
 @dataclass(frozen=True)
 class WriteSpec:
     """A mutating capability: the template it submits and its parameter builder."""
@@ -206,6 +226,11 @@ class WriteSpec:
     steps: tuple[str, ...]
     build: Callable[["Runtime", IdentityContext, Target | None, dict], dict[str, str]]
     preconditions: tuple[Precondition, ...] = ()
+    # Whether the template is a ClusterWorkflowTemplate (resolved cluster-wide)
+    # rather than a namespaced WorkflowTemplate. Only the promotion template is
+    # cluster-scoped; the reference must carry ``clusterScope`` for Argo to find
+    # it (FR-S3.5-010, Art. III).
+    cluster_scope: bool = False
 
 
 # The declared precondition that a project-scoped write needs a bootstrapped
@@ -265,6 +290,14 @@ WRITE_SPECS: dict[str, WriteSpec] = {
         steps=("register-platform",),
         build=_register_platform_params,
     ),
+    "promote": WriteSpec(
+        template="luban-promotion-template",
+        steps=("promote-snd-to-prd",),
+        build=_promote_params,
+        # The promotion template is a ClusterWorkflowTemplate (spec §7), so the
+        # submission's ``workflowTemplateRef`` must be cluster-scoped.
+        cluster_scope=True,
+    ),
 }
 
 
@@ -299,6 +332,7 @@ def render_submission(
         labels=labels,
         steps=spec.steps,
         cluster=cluster,
+        cluster_scope=spec.cluster_scope,
     )
 
 
@@ -322,8 +356,17 @@ def _labels(
     arguments: dict[str, Any],
 ) -> dict[str, str]:
     settings = runtime.settings
+    # Attribution is mandatory (FR-S3.5-051, Art. IX): an agent submission is
+    # attributed to its distinct `agent:<name>` principal, any other to its
+    # subject. A principal with neither is refused rather than submitted
+    # anonymously.
+    requester = principal_key(identity)
+    if not requester or not requester.strip():
+        raise TargetRejected(
+            "a submission would lack attribution: the principal has no 'requested-by'"
+        )
     labels = {
-        settings.attribution_requested_by_label: identity.subject,
+        settings.attribution_requested_by_label: requester,
         TOOL_LABEL: tool,
     }
     if identity.on_behalf_of:
@@ -359,12 +402,24 @@ def plan_payload(tool: str, submission: WorkflowSubmission, target: Target | Non
     return plan.model_dump(mode="json", exclude_none=True)
 
 
+def _effective_target(runtime: "Runtime", tool: str, arguments: dict) -> Target | None:
+    """The tool's effective target, with a prod-tier environment pinned to ``prd``.
+
+    Keeps the plan and the submission consistent with the environment the runtime
+    authorizes against (FR-S3.5-012/015): a prod-tier capability is always shown
+    as targeting ``prd`` even when the caller did not supply one.
+    """
+    target = _target(arguments)
+    entry = runtime.catalog.get(tool)
+    return effective_target(entry, target) if entry is not None else target
+
+
 async def _render_plan(runtime: "Runtime", identity: IdentityContext, arguments: dict) -> dict:
     """FR-S2-030: return the plan for a submit capability, mutating nothing."""
     tool = str(arguments.get("tool") or "")
     if tool not in WRITE_SPECS:
         raise TargetRejected(f"'{tool}' is not a submit capability")
-    target = _target(arguments)
+    target = _effective_target(runtime, tool, arguments)
     submission = render_submission(runtime, tool, identity, target, arguments)
     return plan_payload(tool, submission, target)
 
@@ -374,7 +429,7 @@ def _make_write_handler(tool: str) -> Callable[..., Any]:
     requires_platform = PLATFORM_READY_PRECONDITION in spec.preconditions
 
     async def handler(runtime: "Runtime", identity: IdentityContext, arguments: dict) -> dict:
-        target = _target(arguments)
+        target = _effective_target(runtime, tool, arguments)
         submission = render_submission(runtime, tool, identity, target, arguments)
         if arguments.get("dry_run"):
             # FR-S2-032: identical to render_plan, and submits nothing. The

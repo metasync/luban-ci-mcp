@@ -22,7 +22,14 @@ from .contracts import (
     Target,
     utcnow,
 )
-from .identity import AuthorizationError, authorize
+from .identity import (
+    WRITE_TIERS,
+    AuthorizationError,
+    authorize,
+    effective_target,
+    principal_key,
+    tier_denial,
+)
 from .observability import AuditEmitter, arguments_digest, init_tracing
 from .operations import (
     ArgoOperationBackend,
@@ -31,7 +38,8 @@ from .operations import (
     OperationNotFound,
 )
 from .platform import KubernetesPlatformClient, PlatformClient, PlatformError
-from .policies import AllowAllPolicy, PolicyDecisionProvider
+from .policies import AllowAllPolicy, LocalConfigPolicy, PolicyDecisionProvider
+from .ratelimit import RateLimiter
 from .readiness import clear_advisory, current_advisory
 from .reads import READ_HANDLERS
 from .writes import WRITE_HANDLERS
@@ -79,6 +87,7 @@ class Runtime:
         policy: PolicyDecisionProvider,
         audit: AuditEmitter,
         tracer: trace.Tracer,
+        limiter: RateLimiter | None = None,
         platform_factory: Callable[[], PlatformClient] | None = None,
     ) -> None:
         self.settings = settings
@@ -87,6 +96,10 @@ class Runtime:
         self.policy = policy
         self.audit = audit
         self.tracer = tracer
+        self.limiter = limiter or RateLimiter(
+            window_seconds=settings.rate_limit_window_seconds,
+            max_requests=settings.rate_limit_max_writes,
+        )
         self._platform_factory = platform_factory
         self._platform: PlatformClient | None = None
 
@@ -119,12 +132,16 @@ class Runtime:
         if entry is None:
             raise CapabilityNotFound(name)
 
-        target = _extract_target(arguments)
+        # The declared risk tier decides the effective environment: a prod-tier
+        # capability always targets `prd`, so its `prd` grant is enforced before
+        # any handler runs (FR-S3.5-012/020/021, Art. I, Art. X).
+        target = effective_target(entry, _extract_target(arguments))
         verdict = self.policy.decide(identity=identity, tool=entry, target=target)
         decision = Decision(
             outcome=verdict.outcome,
             provider=verdict.provider,
             reason=verdict.reason,
+            matched_rule=verdict.matched_rule,
         )
 
         with self.tracer.start_as_current_span(f"mcp/{name}") as span:
@@ -148,6 +165,22 @@ class Runtime:
                     reason=decision.reason or "approval required",
                 )
 
+            # Enforce the declared risk tier in the one pipeline (FR-S3.5-020/021,
+            # Art. I): a `destructive` capability is fail-closed — it proceeds only
+            # under an *explicit* policy allow (a decision naming the matched rule),
+            # never a blanket default. `mutating_prod`/`destructive` also require the
+            # `prd` grant, enforced via `effective_target` + `authorize` below.
+            tier_reason = tier_denial(
+                entry,
+                explicitly_allowed=(
+                    verdict.outcome == "allow" and verdict.matched_rule is not None
+                ),
+            )
+            if tier_reason is not None:
+                return self._deny(
+                    identity, entry, target, decision, trace_id, arguments, reason=tier_reason
+                )
+
             try:
                 authorize(identity, target, entry)
             except AuthorizationError as exc:
@@ -161,6 +194,24 @@ class Runtime:
                     arguments,
                     reason=exc.reason,
                 )
+
+            # Per-principal, per-tool rate limiting on writes, before submit
+            # (FR-S3.5-040/041, Art. I/VIII). Read-only calls and `dry_run` (which
+            # submits nothing) are not throttled.
+            if entry.risk_tier in WRITE_TIERS and not arguments.get("dry_run"):
+                limit = self.limiter.check(principal=principal_key(identity), tool=name)
+                if not limit.allowed:
+                    span.set_attribute("mcp.denied", True)
+                    return self._deny(
+                        identity,
+                        entry,
+                        target,
+                        decision,
+                        trace_id,
+                        arguments,
+                        reason=limit.reason,
+                        result_status="rate_limited",
+                    )
 
             try:
                 result = await HANDLERS[name](self, identity, arguments)
@@ -225,6 +276,7 @@ class Runtime:
         trace_id: str,
         arguments: dict[str, Any],
         reason: str | None = None,
+        result_status: str = "denied",
     ) -> dict[str, Any]:
         reason = reason or decision.reason or f"denied by policy '{decision.provider}'"
         self._audit(
@@ -232,9 +284,10 @@ class Runtime:
             entry=entry,
             target=target,
             decision=decision,
-            result_status="denied",
+            result_status=result_status,
             trace_id=trace_id,
             arguments=arguments,
+            reason=reason,
         )
         return {"accepted": False, "denied_reason": reason}
 
@@ -249,6 +302,7 @@ class Runtime:
         trace_id: str,
         arguments: dict[str, Any],
         operation_id: str | None = None,
+        reason: str | None = None,
     ) -> None:
         event = AuditEvent(
             event_id=str(uuid.uuid4()),
@@ -265,6 +319,7 @@ class Runtime:
             decision=decision,
             operation_id=operation_id,
             result_status=result_status,  # type: ignore[arg-type]
+            reason=reason,
             arguments_digest=arguments_digest(arguments),
             advisory=current_advisory(),
             trace_id=trace_id,
@@ -279,13 +334,26 @@ def _extract_target(arguments: dict[str, Any]) -> Target | None:
     return Target.model_validate(raw)
 
 
+def _build_policy(settings: Settings) -> PolicyDecisionProvider:
+    """Select the ``PolicyDecisionProvider`` by configuration (FR-S3.5-030/032).
+
+    The provider is chosen server-side, mirroring the backend selection; no
+    handler branches on it. ``local-config`` evaluates the committed declarative
+    policy document (fail-closed by default); ``allow-all`` is the S0 stub, kept
+    for local development only.
+    """
+    if settings.policy_provider == "local-config":
+        return LocalConfigPolicy.from_file(settings.policy_path)
+    return AllowAllPolicy()
+
+
 def build_runtime(settings: Settings) -> Runtime:
     catalog = load_catalog(settings.catalog_path, settings.schema_dir)
     runtime = Runtime(
         settings=settings,
         catalog=catalog,
         backend=MockOperationBackend(),
-        policy=AllowAllPolicy(),
+        policy=_build_policy(settings),
         audit=AuditEmitter(settings.audit_sink),
         tracer=init_tracing(settings),
     )

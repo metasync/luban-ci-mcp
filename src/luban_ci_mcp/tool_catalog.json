@@ -1,5 +1,5 @@
 {
-  "catalog_version": "0.4.0",
+  "catalog_version": "0.5.0",
   "tools": [
     {
       "name": "whoami",
@@ -245,7 +245,8 @@
               "setup_dagster_code_location",
               "setup_dagster_dbt_code_location",
               "register_location",
-              "register_platform"
+              "register_platform",
+              "promote"
             ]
           },
           "project": { "type": "string" },
@@ -557,6 +558,34 @@
           "dagster_gateway_project": { "type": "string" },
           "dagster_gateway_app": { "type": "string" },
           "platform_access_groups": { "type": "string" },
+          "dry_run": { "type": "boolean", "default": false },
+          "idempotency_key": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "operation.schema.json" }
+    },
+    {
+      "name": "promote",
+      "kind": "tool",
+      "title": "Promote application to production",
+      "description": "Submit the snd-to-prd promotion workflow (luban-promotion-template) for an application of a project. The server triggers the promotion and returns an Operation; the Git mutation and production rollout happen inside the workflow under its own ServiceAccount. Requires a prd environment grant.",
+      "risk_tier": "mutating_prod",
+      "operation_kind": "argo_workflow",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "prd",
+      "mutates": ["git", "kubernetes", "argocd"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project", "app_name"],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "app_name": { "type": "string", "minLength": 1 },
+          "cluster": { "type": "string" },
+          "git_organization": { "type": "string" },
+          "git_provider": { "type": "string", "enum": ["github", "azure", "ado"] },
           "dry_run": { "type": "boolean", "default": false },
           "idempotency_key": { "type": "string" }
         }

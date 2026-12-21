@@ -69,3 +69,58 @@ def test_schema_invalid_catalog_rejected(tmp_path: Path, schema_dir: Path) -> No
     )
     with pytest.raises(CatalogError, match="does not satisfy the schema"):
         load_catalog(bad, schema_dir)
+
+
+# -- risk-tier validation (FR-S3.5-020 / T-S3.5-072) -----------------------
+
+
+def _catalog_with(tmp_path: Path, risk_tier: str, environment_scope: str) -> Path:
+    path = tmp_path / "tool_catalog.json"
+    path.write_text(
+        json.dumps(
+            {
+                "catalog_version": "0.1.0",
+                "tools": [
+                    {
+                        "name": "risky",
+                        "kind": "tool",
+                        "title": "Risky",
+                        "description": "A tool whose tier is under test",
+                        "risk_tier": risk_tier,
+                        "operation_kind": "argo_workflow",
+                        "idempotent": True,
+                        "tenant_scoped": True,
+                        "environment_scope": environment_scope,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_shipped_promote_is_a_prod_tier_tool_scoped_to_prd(schema_dir: Path) -> None:
+    """T-S3.5-071/072: ``promote`` declares ``mutating_prod`` and ``prd`` scope."""
+    entry = load_catalog(CATALOG_PATH, schema_dir).get("promote")
+    assert entry is not None
+    assert entry.risk_tier == "mutating_prod"
+    assert entry.environment_scope == "prd"
+
+
+@pytest.mark.parametrize("risk_tier", ["mutating_prod", "destructive"])
+def test_a_prod_tier_tool_not_scoped_to_prd_is_rejected(
+    tmp_path: Path, schema_dir: Path, risk_tier: str
+) -> None:
+    """T-S3.5-072: an unenforced (mis-scoped) prod/destructive entry fails to load."""
+    bad = _catalog_with(tmp_path, risk_tier, "snd")
+    with pytest.raises(CatalogError, match="must be scoped to 'prd'"):
+        load_catalog(bad, schema_dir)
+
+
+@pytest.mark.parametrize("risk_tier", ["mutating_prod", "destructive"])
+def test_a_prod_tier_tool_scoped_to_prd_loads(
+    tmp_path: Path, schema_dir: Path, risk_tier: str
+) -> None:
+    catalog = load_catalog(_catalog_with(tmp_path, risk_tier, "prd"), schema_dir)
+    assert catalog.get("risky") is not None

@@ -649,6 +649,43 @@ def build_server(settings: Settings, *, runtime: Runtime | None = None) -> MCPSe
             platform_access_groups=platform_access_groups,
         )
 
+    # -- S3.5 production promotion (FR-S3.5-010 … FR-S3.5-015) -----------
+    # The snd→prd promotion rides the unchanged S2 submission path (Art. I/III)
+    # and returns an Operation. The effective environment is fixed to `prd`, so
+    # the caller must hold a `prd` environment grant; no environment parameter is
+    # exposed (FR-S3.5-011/012).
+
+    @server.tool(
+        name="promote",
+        title="Promote application to production",
+        description=(
+            "Submit the snd-to-prd promotion workflow (luban-promotion-template) for "
+            "an application of a project. The server triggers the promotion and "
+            "returns an Operation; the Git mutation and production rollout happen "
+            "inside the workflow under its own ServiceAccount. Requires a prd "
+            "environment grant."
+        ),
+    )
+    async def promote(
+        project: str,
+        app_name: str,
+        cluster: str | None = None,
+        git_organization: str | None = None,
+        git_provider: str | None = None,
+        dry_run: bool = False,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        return await _invoke_write(
+            "promote",
+            project=project,
+            cluster=cluster,
+            dry_run=dry_run,
+            idempotency_key=idempotency_key,
+            app_name=app_name,
+            git_organization=git_organization,
+            git_provider=git_provider,
+        )
+
     @server.custom_route("/healthz", methods=["GET"])
     async def healthz(request: Request) -> JSONResponse:  # noqa: ARG001
         return JSONResponse({"status": "ok", "version": settings.version})

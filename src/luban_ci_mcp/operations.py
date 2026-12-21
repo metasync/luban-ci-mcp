@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from .contracts import (
     Operation,
@@ -49,6 +49,11 @@ class WorkflowSubmission:
     labels: dict[str, str] = field(default_factory=dict)
     steps: tuple[str, ...] = ()
     cluster: str | None = None
+    # Whether the referenced template is a ClusterWorkflowTemplate rather than a
+    # namespaced WorkflowTemplate. Argo resolves a ref against the workflow's
+    # namespace unless ``clusterScope`` is set, so a cluster-scoped template (the
+    # promotion template) must declare it or the workflow fails immediately.
+    cluster_scope: bool = False
 
 
 class OperationNotFound(Exception):
@@ -294,6 +299,12 @@ class ArgoOperationBackend:
     # -- helpers ---------------------------------------------------------
 
     def _manifest(self, submission: WorkflowSubmission) -> dict:
+        template_ref: dict[str, Any] = {"name": submission.template}
+        if submission.cluster_scope:
+            # A ClusterWorkflowTemplate is only resolved when the ref is marked
+            # cluster-scoped (Argo otherwise looks it up in the workflow's
+            # namespace). The scope is server-declared, never caller-supplied.
+            template_ref["clusterScope"] = True
         return {
             "apiVersion": "argoproj.io/v1alpha1",
             "kind": "Workflow",
@@ -303,7 +314,7 @@ class ArgoOperationBackend:
                 "labels": dict(submission.labels),
             },
             "spec": {
-                "workflowTemplateRef": {"name": submission.template},
+                "workflowTemplateRef": template_ref,
                 "arguments": {
                     "parameters": [
                         {"name": name, "value": value}

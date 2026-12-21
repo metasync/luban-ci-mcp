@@ -32,6 +32,10 @@ def _default_schema_dir() -> Path:
     return candidate
 
 
+def _default_policy_path() -> Path:
+    return Path(__file__).parent / "policy.json"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="LUBAN_CI_MCP_",
@@ -58,6 +62,22 @@ class Settings(BaseSettings):
     # --- Paths ---
     catalog_path: Path = Field(default_factory=_default_catalog_path)
     schema_dir: Path = Field(default_factory=_default_schema_dir)
+
+    # --- S3.5 run-time authorization (FR-S3.5-030 … FR-S3.5-033) ---
+    # Which PolicyDecisionProvider is live. `local-config` evaluates the committed
+    # declarative policy document; `allow-all` is the S0 stub (local development
+    # only). Selected server-side — no handler branches on it (FR-S3.5-032).
+    policy_provider: Literal["allow-all", "local-config"] = "local-config"
+    # The committed, config-referenced policy document. Server-side configuration
+    # only — never caller-supplied (Art. VIII).
+    policy_path: Path = Field(default_factory=_default_policy_path)
+
+    # --- S3.5 per-principal rate limiting (FR-S3.5-040 … FR-S3.5-042) ---
+    # Per-(principal, tool) limits applied to write tiers before submit; read-only
+    # calls and `dry_run` are not throttled. `rate_limit_max_writes` of 0 disables
+    # the limiter (an explicit deployment choice); the defaults are conservative.
+    rate_limit_window_seconds: float = Field(default=60.0, gt=0)
+    rate_limit_max_writes: int = Field(default=20, ge=0)
 
     # --- Tenancy fallbacks (used when the token carries no explicit grants) ---
     default_tenants: list[str] = Field(default_factory=list)
@@ -134,6 +154,8 @@ class Settings(BaseSettings):
             )
         if not self.catalog_path.exists():
             raise ValueError(f"tool catalog not found: {self.catalog_path}")
+        if self.policy_provider == "local-config" and not self.policy_path.exists():
+            raise ValueError(f"policy document not found: {self.policy_path}")
         if self.auth_enabled and not self.schema_dir.exists():
             raise ValueError(
                 f"schema directory not found: {self.schema_dir} "

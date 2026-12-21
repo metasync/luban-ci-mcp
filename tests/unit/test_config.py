@@ -38,6 +38,36 @@ def test_auth_enabled_requires_schema_dir(tmp_path) -> None:
     assert "schema directory not found" in str(excinfo.value)
 
 
+def test_local_config_requires_a_policy_document(tmp_path) -> None:
+    with pytest.raises(ValidationError) as excinfo:
+        Settings(policy_provider="local-config", policy_path=tmp_path / "absent.json")
+    assert "policy document not found" in str(excinfo.value)
+
+
+def test_allow_all_provider_does_not_require_a_policy_document(tmp_path) -> None:
+    settings = Settings(policy_provider="allow-all", policy_path=tmp_path / "absent.json")
+    assert settings.policy_provider == "allow-all"
+
+
+def test_default_policy_provider_is_local_config_with_a_shipped_document(settings) -> None:
+    assert settings.policy_provider == "local-config"
+    assert settings.policy_path.exists()
+
+
+def test_rate_limit_defaults_are_conservative(settings) -> None:
+    assert settings.rate_limit_window_seconds == 60.0
+    assert settings.rate_limit_max_writes == 20
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"rate_limit_window_seconds": 0}, {"rate_limit_max_writes": -1}],
+)
+def test_invalid_rate_limit_settings_are_rejected(kwargs: dict) -> None:
+    with pytest.raises(ValidationError):
+        Settings(**kwargs)
+
+
 def test_auth_enabled_when_jwks_present() -> None:
     settings = Settings(
         oidc_jwks_url="https://idp.example/realms/snd/jwks",

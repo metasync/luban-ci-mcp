@@ -79,6 +79,8 @@ async def test_submit_creates_a_workflow_template_ref(fake_platform) -> None:
     namespace, manifest = creates[0][1], creates[0][2]
     assert namespace == "luban-ci"
     assert manifest["spec"]["workflowTemplateRef"]["name"] == "luban-project-setup-template"
+    # A namespaced WorkflowTemplate must not be marked cluster-scoped.
+    assert "clusterScope" not in manifest["spec"]["workflowTemplateRef"]
     assert manifest["metadata"]["labels"]["luban.io/requested-by"] == "dev"
     params = manifest["spec"]["arguments"]["parameters"]
     assert params == [
@@ -88,6 +90,29 @@ async def test_submit_creates_a_workflow_template_ref(fake_platform) -> None:
     assert operation.tool == "setup_project"
     assert operation.phase == "submitted"
     assert operation.operation_id == "setup-project-00001"
+
+
+async def test_submit_marks_a_cluster_scoped_template_ref(fake_platform) -> None:
+    """A ClusterWorkflowTemplate ref must carry ``clusterScope`` (Argo resolves it
+    cluster-wide only when set)."""
+    platform = fake_platform()
+    backend = _backend(platform)
+
+    await backend.submit(
+        tool="promote",
+        target=None,
+        steps=["promote-snd-to-prd"],
+        submission=_submission(
+            tool="promote",
+            template="luban-promotion-template",
+            cluster_scope=True,
+            labels={"luban.io/tool": "promote", "luban.io/requested-by": "dev"},
+        ),
+    )
+
+    creates = [call for call in platform.calls if call[0] == "create_workflow"]
+    ref = creates[0][2]["spec"]["workflowTemplateRef"]
+    assert ref == {"name": "luban-promotion-template", "clusterScope": True}
 
 
 async def test_submit_is_idempotent_on_the_key(fake_platform) -> None:

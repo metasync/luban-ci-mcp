@@ -22,6 +22,13 @@ precondition instead of a downstream Git clone error. It adds a read-only
 readiness capability, a governed bootstrap write, and a fail-fast precondition
 (Art. I, Art. III).
 
+Stage S3.5 (Governed prod) — adds one production verb (`promote`) and
+*activates* the governance seams S2/S3 left declarative: a config-driven policy
+provider, enforced risk tiers, per-principal write rate limiting, mandatory
+per-agent attribution, and a hardened audit trail. It adds no new governance
+path — the seams already exist in the single `Runtime.call()` pipeline (Art. I,
+Art. X).
+
 ### Added
 
 - **Readiness capability** (S3): `platform_status` — a read-only, in-process
@@ -58,6 +65,42 @@ readiness capability, a governed bootstrap write, and a fail-fast precondition
   (capabilities, configuration, and the `PLATFORM_NOT_BOOTSTRAPPED` error
   taxonomy) and the [setup-order guide](docs/guides/setup-order.md)
   (platform → infra bootstrap → project → application).
+- **Production promotion capability** (S3.5): `promote` — a governed write
+  (`risk_tier: mutating_prod`, `environment_scope: prd`, `idempotent: true`) that
+  submits the `luban-promotion-template` through the **unchanged** S2 submission
+  path, inheriting idempotency, attribution, plan/apply parity and audit. Its
+  effective environment is pinned to `prd`, so the caller's `prd` grant is
+  required (FR-S3.5-010/011/012/013).
+- **Run-time policy provider** (S3.5): a `local-config`
+  `PolicyDecisionProvider` evaluates a committed, config-referenced declarative
+  document (rules → `allow`/`deny`/`require_approval`) and replaces the
+  allow-all stub; the matched rule is recorded as provenance on the audit event,
+  and `require_approval` is surfaced as a denial-with-reason until an approval
+  path exists (S5). Selected by configuration in `build_runtime()` — no handler
+  branches on it (FR-S3.5-030/031/032/033).
+- **Risk-tier enforcement** (S3.5): a central guard in `Runtime.call()` pins a
+  `mutating_prod`/`destructive` capability's effective environment to `prd`
+  (requiring the `prd` grant) and treats `destructive` as **fail-closed** — it is
+  denied unless policy explicitly allows it (a decision naming a matched rule).
+  A catalog validator rejects a prod/destructive entry not scoped to `prd`
+  (FR-S3.5-020/021, Art. X).
+- **Per-principal rate limiting** (S3.5): a per-`(principal, tool)`
+  sliding-window limiter guards writes *before* submit; on exceed it denies with
+  a structured reason, records `result_status: rate_limited`, and submits no
+  workflow. Limits are configuration-driven (`rate_limit_window_seconds`,
+  `rate_limit_max_writes`); reads and `dry_run` are not throttled (FR-S3.5-040/041/042).
+- **Per-principal identity & mandatory attribution** (S3.5): each agent is keyed
+  by its distinct `agent:<name>` principal (independently rate-limited and
+  attributed) and a submission that would lack a `luban.io/requested-by` label is
+  **refused** rather than submitted anonymously (FR-S3.5-050/051).
+- **Audit hardening** (S3.5): `audit-event.schema.json` + its Pydantic mirror
+  carry policy provenance (`matched_rule`) and a rate-limit `reason`; exactly one
+  event is emitted per invocation across allow/deny/require_approval/rate_limited,
+  with only an arguments digest (never a secret); an `operation_id` correlates
+  operational events while policy/rate-limit denials carry none (FR-S3.5-060/061/062/070).
+- **S3.5 docs**: the [promote-to-prod guide](docs/guides/promote-to-prod.md),
+  the [policy-provider reference](docs/reference/policy-provider.md), and the
+  [risk-tiers & limits reference](docs/reference/risk-tiers-and-limits.md).
 - **Write capabilities** (S2): `setup_project`, `setup_python_app`,
   `setup_dagster_platform`, `setup_dagster_gateway`, `setup_dagster_code_location`,
   `setup_dagster_dbt_code_location`, `register_location`, and `register_platform`
@@ -127,6 +170,12 @@ readiness capability, a governed bootstrap write, and a fail-fast precondition
 
 ### Changed
 
+- **Default policy provider is now `local-config`** (S3.5): the allow-all stub is
+  no longer the default — the server evaluates the shipped, fail-closed policy
+  document unless a deployment selects `policy_provider: allow-all`. New settings
+  `policy_provider`/`policy_path` and `rate_limit_window_seconds`/
+  `rate_limit_max_writes` were added with safe defaults; a `local-config`
+  deployment whose document is missing fails at startup.
 - **GitOps-first deployment**: the raw manifests were replaced by a Kustomize
   `deploy/` tree — a `deploy/base/` (ServiceAccount, RBAC, ConfigMap, Deployment,
   Service, HTTPRoute) with `deploy/overlays/{snd,prd}/` per-env overlays and
@@ -171,6 +220,13 @@ readiness capability, a governed bootstrap write, and a fail-fast precondition
   `luban-ci-sa`, never by the server (FR-S3-042). `bootstrap_platform` is gated
   behind a coarse `platform:admin` scope, with platform RBAC remaining the source
   of truth (FR-S3-040, Art. II).
+- **No added privilege** (S3.5): `promote` is a workflow *submission* (the S2 verb
+  already granted), so S3.5 adds **no** mutating RBAC verb and no `secrets`
+  access (Art. V). The promotion runs inside `luban-promotion-template` under
+  Luban CI's own ServiceAccount — the server holds no provider credential. The
+  policy provider is a coarse guard; platform RBAC stays the source of truth
+  (Art. II). Audit records only an arguments digest — never a secret value
+  (FR-S3.5-061).
 
 ## \[0.1.0] - 2026-12-17
 

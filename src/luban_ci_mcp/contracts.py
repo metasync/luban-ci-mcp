@@ -105,6 +105,9 @@ class Decision(_Model):
     outcome: DecisionOutcome
     provider: str | None = None
     reason: str | None = None
+    # The id of the policy rule that produced the decision, when one matched
+    # (FR-S3.5-031/070). A blanket default (no rule) leaves it ``None``.
+    matched_rule: str | None = None
 
 
 class AuditEvent(_Model):
@@ -117,8 +120,12 @@ class AuditEvent(_Model):
     decision: Decision
     operation_id: str | None = None
     result_status: Literal[
-        "accepted", "denied", "succeeded", "failed", "partial", "error"
+        "accepted", "denied", "rate_limited", "succeeded", "failed", "partial", "error"
     ] | None = None
+    # The effective reason a call was denied, when it was (FR-S3.5-060/070). The
+    # policy reason lives on ``decision``; this records tier/rate-limit/authz
+    # denials that happen *after* an allow verdict.
+    reason: str | None = None
     arguments_digest: str | None = None
     advisory: str | None = None
     trace_id: str | None = None

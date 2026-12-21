@@ -10,6 +10,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 CATALOG_SCHEMA_FILE = "tool-catalog.schema.json"
 
+# Risk tiers whose capabilities always operate on production. The runtime pins
+# such a capability's effective environment to ``prd`` (so its ``prd`` grant is
+# enforced); a catalog that scopes one elsewhere is therefore inconsistent and is
+# rejected at load time (FR-S3.5-012/020, Art. X).
+PROD_TIERS = frozenset({"mutating_prod", "destructive"})
+
 
 class CatalogError(Exception):
     """Raised when the catalog is missing, unreadable, or schema-invalid."""
@@ -44,6 +50,22 @@ class Catalog(BaseModel):
         return next((t for t in self.tools if t.name == name), None)
 
 
+def validate_risk_tier(entry: CatalogEntry) -> None:
+    """Reject a prod/destructive entry that contradicts its declared tier.
+
+    A ``mutating_prod``/``destructive`` capability operates on production, so it
+    must declare ``environment_scope: 'prd'``; the runtime pins its effective
+    environment to ``prd`` regardless (FR-S3.5-012/020). An entry scoped
+    elsewhere would be silently unenforced, so loading fails fast (Art. VII/X).
+    """
+    if entry.risk_tier in PROD_TIERS and entry.environment_scope != "prd":
+        raise CatalogError(
+            f"tool '{entry.name}' declares risk tier '{entry.risk_tier}' but "
+            f"environment_scope '{entry.environment_scope}'; a prod-tier tool must "
+            "be scoped to 'prd'"
+        )
+
+
 def load_catalog(catalog_path: Path, schema_dir: Path) -> Catalog:
     """Load and validate the tool catalog.
 
@@ -68,6 +90,10 @@ def load_catalog(catalog_path: Path, schema_dir: Path) -> Catalog:
         raise CatalogError(f"tool catalog does not satisfy the schema: {exc.message}") from exc
 
     try:
-        return Catalog.model_validate(document)
+        catalog = Catalog.model_validate(document)
     except Exception as exc:  # pragma: no cover - schema validation should catch this first
         raise CatalogError(f"tool catalog could not be parsed: {exc}") from exc
+
+    for entry in catalog.tools:
+        validate_risk_tier(entry)
+    return catalog

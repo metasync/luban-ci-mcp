@@ -23,7 +23,11 @@
     },
     "result_status": {
       "type": "string",
-      "enum": ["accepted", "denied", "succeeded", "failed", "partial", "error"]
+      "enum": ["accepted", "denied", "rate_limited", "succeeded", "failed", "partial", "error"]
+    },
+    "reason": {
+      "type": "string",
+      "description": "The effective reason a call was denied, when it was. The policy reason lives on decision; this records tier / rate-limit / authorization denials that happen after an allow verdict."
     },
     "arguments_digest": {
       "type": "string",
@@ -72,7 +76,11 @@
           "type": "string",
           "description": "Which policy provider made the decision, e.g. local-config or policy-center."
         },
-        "reason": { "type": "string" }
+        "reason": { "type": "string" },
+        "matched_rule": {
+          "type": "string",
+          "description": "The id of the policy rule that produced the decision, when one matched. A blanket default (no rule) omits it."
+        }
       }
     }
   }

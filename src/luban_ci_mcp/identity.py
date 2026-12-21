@@ -15,7 +15,7 @@ import jwt
 from jwt import PyJWKSet
 from mcp.server.auth.provider import AccessToken, TokenVerifier
 
-from .catalog import CatalogEntry
+from .catalog import PROD_TIERS, CatalogEntry
 from .config import Settings
 from .contracts import AgentIdentity, IdentityContext, PrincipalKind, Target
 
@@ -164,6 +164,69 @@ def _infer_kind(access_token: AccessToken, claims: dict[str, Any]) -> PrincipalK
     if has_client and not has_user_markers:
         return _AGENT
     return _HUMAN
+
+
+# Risk tiers whose capabilities always operate on production. Enforcing the tier
+# (rather than trusting a caller-supplied value) is what makes the ``prd`` grant
+# check impossible to bypass by omission (FR-S3.5-012/020, Art. X). ``PROD_TIERS``
+# is defined alongside the catalog (which rejects a prod-tier entry not scoped to
+# ``prd``) so the enforcement and the catalog invariant can never drift.
+PROD_ENVIRONMENT = "prd"
+
+# Every mutating tier. Rate limiting (FR-S3.5-040/041) applies to these and never
+# to ``read_only``; a ``dry_run`` submits nothing and is therefore read-like.
+WRITE_TIERS = frozenset({"mutating_snd", "mutating_infra", "mutating_prod", "destructive"})
+
+
+def principal_key(identity: IdentityContext) -> str:
+    """The stable identity a principal is keyed by (FR-S3.5-050).
+
+    An agent is keyed by its distinct ``agent:<name>`` id (``agent_id``), so two
+    agents are rate-limited and attributed independently; every other principal
+    is keyed by its subject. Returns ``""`` when neither is present, which lets
+    callers refuse an un-attributable submission (FR-S3.5-051).
+    """
+    if identity.agent is not None and identity.agent.agent_id:
+        return identity.agent.agent_id
+    return identity.subject
+
+
+def effective_target(entry: CatalogEntry, target: Target | None) -> Target | None:
+    """The environment a capability actually operates on (FR-S3.5-012/020).
+
+    A prod-tier capability always targets ``prd`` regardless of any
+    caller-supplied environment, so the ``prd`` environment-grant check in
+    ``authorize`` cannot be skipped. All other tiers pass the caller's target
+    through unchanged.
+    """
+    if entry.risk_tier in PROD_TIERS:
+        return Target(
+            project=target.project if target else None,
+            environment=PROD_ENVIRONMENT,
+            cluster=target.cluster if target else None,
+        )
+    return target
+
+
+DESTRUCTIVE_TIER = "destructive"
+
+
+def tier_denial(entry: CatalogEntry, *, explicitly_allowed: bool) -> str | None:
+    """The reason a declared risk tier blocks a call, or ``None`` if it passes.
+
+    A prod-tier capability (``mutating_prod``/``destructive``) requires the
+    ``prd`` environment grant; that is enforced by pinning the effective target
+    to ``prd`` (:func:`effective_target`), so the ``authorize`` environment check
+    applies. ``destructive`` is additionally **fail-closed**: it is denied unless
+    the policy *explicitly* allows it for the principal/tool — a blanket default
+    is not enough (FR-S3.5-020, Art. X).
+    """
+    if entry.risk_tier == DESTRUCTIVE_TIER and not explicitly_allowed:
+        return (
+            f"tool '{entry.name}' is '{DESTRUCTIVE_TIER}'; it requires an explicit "
+            "policy allow and is otherwise denied (fail-closed)"
+        )
+    return None
 
 
 def authorize(identity: IdentityContext, target: Target | None, entry: CatalogEntry) -> None:

@@ -1,0 +1,28 @@
+{
+  "policy_version": "0.1.0",
+  "default_outcome": "deny",
+  "rules": [
+    {
+      "id": "allow-reads",
+      "match": { "risk_tiers": ["read_only"] },
+      "outcome": "allow"
+    },
+    {
+      "id": "allow-sandbox-and-infra-writes",
+      "match": { "risk_tiers": ["mutating_snd", "mutating_infra"] },
+      "outcome": "allow"
+    },
+    {
+      "id": "allow-prod-with-grant",
+      "match": { "risk_tiers": ["mutating_prod"] },
+      "outcome": "allow",
+      "reason": "production writes are additionally gated by the caller's prd environment grant"
+    },
+    {
+      "id": "deny-destructive-by-default",
+      "match": { "risk_tiers": ["destructive"] },
+      "outcome": "deny",
+      "reason": "destructive operations are fail-closed; no verb proceeds without an explicit deployment override"
+    }
+  ]
+}

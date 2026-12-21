@@ -274,6 +274,7 @@ def make_runtime(settings: Settings):
         tracer=None,
         platform=None,
         settings=None,
+        limiter=None,
     ) -> Runtime:
         active = settings or base_settings
         return Runtime(
@@ -283,6 +284,7 @@ def make_runtime(settings: Settings):
             policy=policy or AllowAllPolicy(),
             audit=AuditEmitter("stderr", stream=stream if stream is not None else io.StringIO()),
             tracer=tracer or trace.get_tracer("luban-ci-mcp-tests"),
+            limiter=limiter,
             platform_factory=(lambda p=platform: p) if platform is not None else None,
         )
 
