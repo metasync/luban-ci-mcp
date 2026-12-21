@@ -24,7 +24,7 @@ from luban_ci_mcp.catalog import load_catalog
 from luban_ci_mcp.config import Settings
 from luban_ci_mcp.observability import AuditEmitter
 from luban_ci_mcp.operations import MockOperationBackend
-from luban_ci_mcp.platform import TargetNotFound
+from luban_ci_mcp.platform import ClusterUnreachable, TargetNotFound, parse_cluster_registry
 from luban_ci_mcp.policies import AllowAllPolicy
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -49,15 +49,15 @@ class FakePlatformClient:
     def __init__(
         self,
         *,
-        cluster_map: dict[str, str] | None = None,
+        cluster_registry: dict | None = None,
         workflows: dict[str, list[dict]] | None = None,
         applications: dict[str, list[dict]] | None = None,
         appprojects: dict[str, list[dict]] | None = None,
         configmaps: dict[tuple[str, str], dict] | None = None,
         namespaces: list[dict] | None = None,
     ) -> None:
-        self._cluster_map = (
-            cluster_map if cluster_map is not None else {"snd": "https://snd.example"}
+        self._cluster_registry = (
+            cluster_registry if cluster_registry is not None else {"snd": "https://snd.example"}
         )
         self._workflows = {name: list(items) for name, items in (workflows or {}).items()}
         self._applications = applications or {}
@@ -67,8 +67,8 @@ class FakePlatformClient:
         self.calls: list[tuple] = []
         self._created = 0
 
-    def cluster_map(self) -> dict[str, str]:
-        return dict(self._cluster_map)
+    def cluster_registry(self) -> dict:
+        return parse_cluster_registry(self._cluster_registry)
 
     def list_workflows(self, namespace: str, *, label_selector: str | None = None) -> list[dict]:
         self.calls.append(("list_workflows", namespace, label_selector))
@@ -138,6 +138,50 @@ class FakePlatformClient:
     def list_namespaces(self, *, label_selector: str | None = None) -> list[dict]:
         self.calls.append(("list_namespaces", label_selector))
         return list(self._namespaces)
+
+
+class FakePlatformFactory:
+    """In-memory ``PlatformClientFactory``: a registry + per-cluster clients.
+
+    Lets tests exercise cluster routing (FR-S4-020/021) without a cluster: the
+    registry mirrors the home client's registry, and each named cluster resolves
+    to its own fake client when supplied (otherwise the home client is reused).
+    """
+
+    def __init__(
+        self,
+        *,
+        home: FakePlatformClient | None = None,
+        clients: dict[str, FakePlatformClient] | None = None,
+        registry: dict | None = None,
+    ) -> None:
+        self._home = home
+        self._clients = dict(clients or {})
+        self._registry = registry
+
+    def registry(self) -> dict:
+        if self._registry is not None:
+            return parse_cluster_registry(self._registry)
+        if self._home is not None:
+            return self._home.cluster_registry()
+        return {}
+
+    def client_for(self, cluster: str | None) -> FakePlatformClient:
+        if cluster is None:
+            if self._home is None:
+                raise ClusterUnreachable("no home cluster registered")
+            return self._home
+        if cluster in self._clients:
+            return self._clients[cluster]
+        if self._home is not None and cluster in self.registry():
+            return self._home
+        raise ClusterUnreachable(f"cluster '{cluster}' is not registered")
+
+
+@pytest.fixture()
+def fake_platform_factory():
+    """Factory returning an in-memory ``PlatformClientFactory``."""
+    return FakePlatformFactory
 
 
 @pytest.fixture()
@@ -273,10 +317,14 @@ def make_runtime(settings: Settings):
         stream=None,
         tracer=None,
         platform=None,
+        platform_factory=None,
         settings=None,
         limiter=None,
     ) -> Runtime:
         active = settings or base_settings
+        factory = platform_factory
+        if factory is None and platform is not None:
+            factory = FakePlatformFactory(home=platform)
         return Runtime(
             settings=active,
             catalog=load_catalog(active.catalog_path, active.schema_dir),
@@ -285,7 +333,7 @@ def make_runtime(settings: Settings):
             audit=AuditEmitter("stderr", stream=stream if stream is not None else io.StringIO()),
             tracer=tracer or trace.get_tracer("luban-ci-mcp-tests"),
             limiter=limiter,
-            platform_factory=(lambda p=platform: p) if platform is not None else None,
+            platform_factory=factory,
         )
 
     return _make

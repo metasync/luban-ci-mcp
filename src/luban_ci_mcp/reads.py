@@ -53,7 +53,7 @@ def _resolve_cluster(runtime: "Runtime", identity: IdentityContext, arguments: d
         requested = target.cluster if target else None
     return resolve_cluster(
         identity_clusters=identity.clusters,
-        cluster_map=runtime.platform_client().cluster_map(),
+        registry=runtime.cluster_registry(),
         requested=requested,
     )
 
@@ -101,7 +101,7 @@ async def list_workflow_runs(
     runtime: "Runtime", identity: IdentityContext, arguments: dict
 ) -> dict:
     """FR-S1-030: list workflow runs (best-effort history) within tenant scope."""
-    _resolve_cluster(runtime, identity, arguments)
+    cluster = _resolve_cluster(runtime, identity, arguments)
     scope = TenantScope.from_identity(identity)
     namespaces = _workflow_namespaces(runtime, scope, arguments)
     phase = arguments.get("phase")
@@ -116,7 +116,7 @@ async def list_workflow_runs(
         else None
     )
 
-    client = runtime.platform_client()
+    client = runtime.platform_client(cluster)
     items: list[WorkflowSummary] = []
     for namespace in namespaces:
         for workflow in client.list_workflows(namespace, label_selector=label_selector):
@@ -137,13 +137,13 @@ async def list_workflow_runs(
 
 async def get_workflow_run(runtime: "Runtime", identity: IdentityContext, arguments: dict) -> dict:
     """FR-S1-030: fetch a single workflow run within tenant scope."""
-    _resolve_cluster(runtime, identity, arguments)
+    cluster = _resolve_cluster(runtime, identity, arguments)
     scope = TenantScope.from_identity(identity)
     namespaces = _workflow_namespaces(runtime, scope, arguments)
     name = str(arguments.get("name") or "")
     if not name:
         raise TargetRejected("a workflow 'name' is required")
-    client = runtime.platform_client()
+    client = runtime.platform_client(cluster)
     namespace = arguments.get("namespace")
     if namespace is not None:
         summary = _workflow_summary(client.get_workflow(namespace, name), namespace)
@@ -169,8 +169,12 @@ def _application_summary(record: ApplicationRecord) -> ApplicationSummary:
     )
 
 
-def _scoped_applications(runtime: "Runtime", identity: IdentityContext) -> list[ApplicationRecord]:
-    records = discover_applications(runtime.platform_client(), runtime.settings.platform_argocd_namespace)
+def _scoped_applications(
+    runtime: "Runtime", identity: IdentityContext, cluster: str
+) -> list[ApplicationRecord]:
+    records = discover_applications(
+        runtime.platform_client(cluster), runtime.settings.platform_argocd_namespace
+    )
     scope = TenantScope.from_identity(identity)
     return [record for record in records if scope.allows_namespace(record.destination_namespace or "")]
 
@@ -179,19 +183,24 @@ async def list_applications(
     runtime: "Runtime", identity: IdentityContext, arguments: dict
 ) -> dict:
     """FR-S1-031: list ArgoCD applications (tenant-scoped) with sync/health."""
-    _resolve_cluster(runtime, identity, arguments)
+    cluster = _resolve_cluster(runtime, identity, arguments)
     inventory = ApplicationInventory(
-        items=[_application_summary(record) for record in _scoped_applications(runtime, identity)]
+        items=[
+            _application_summary(record)
+            for record in _scoped_applications(runtime, identity, cluster)
+        ]
     )
     return inventory.model_dump(mode="json", exclude_none=True)
 
 
 async def list_tenants(runtime: "Runtime", identity: IdentityContext, arguments: dict) -> dict:
     """FR-S1-034 / FR-S1-037: tenants derived from AppProjects, tenant-scoped."""
-    _resolve_cluster(runtime, identity, arguments)
+    cluster = _resolve_cluster(runtime, identity, arguments)
     scope = TenantScope.from_identity(identity)
     tenants: list[Tenant] = []
-    for record in discover_tenants(runtime.platform_client(), runtime.settings.platform_argocd_namespace):
+    for record in discover_tenants(
+        runtime.platform_client(cluster), runtime.settings.platform_argocd_namespace
+    ):
         if record.project not in scope.projects:
             continue
         tenants.append(
@@ -210,10 +219,10 @@ async def get_platform_registry(
     runtime: "Runtime", identity: IdentityContext, arguments: dict
 ) -> dict:
     """FR-S1-032: read the gateway ``<app>-registry`` ConfigMap (via discovery)."""
-    _resolve_cluster(runtime, identity, arguments)
-    client = runtime.platform_client()
+    cluster = _resolve_cluster(runtime, identity, arguments)
+    client = runtime.platform_client(cluster)
     candidates = registry_namespace_candidates(
-        _scoped_applications(runtime, identity),
+        _scoped_applications(runtime, identity, cluster),
         gateway_namespace=runtime.settings.platform_gateway_namespace,
     )
     source = f"{runtime.settings.platform_registry_app}-registry"
@@ -228,10 +237,10 @@ async def get_code_location_registry(
     runtime: "Runtime", identity: IdentityContext, arguments: dict
 ) -> dict:
     """FR-S1-033: read the platform ``dagster-workspace`` ConfigMap (via discovery)."""
-    _resolve_cluster(runtime, identity, arguments)
-    client = runtime.platform_client()
+    cluster = _resolve_cluster(runtime, identity, arguments)
+    client = runtime.platform_client(cluster)
     candidates = registry_namespace_candidates(
-        _scoped_applications(runtime, identity),
+        _scoped_applications(runtime, identity, cluster),
         gateway_namespace=runtime.settings.platform_gateway_namespace,
     )
     source = runtime.settings.platform_code_location_configmap
@@ -256,7 +265,7 @@ async def get_cluster_config(
 ) -> dict:
     """FR-S1-035: reconstruct the cluster-scope configuration from ConfigMaps."""
     cluster = _resolve_cluster(runtime, identity, arguments)
-    client = runtime.platform_client()
+    client = runtime.platform_client(cluster)
     settings = runtime.settings
     base = client.get_configmap(settings.platform_luban_config_namespace, settings.platform_luban_config_name)
     values: dict[str, Any] = dict(base.get("data") or {})

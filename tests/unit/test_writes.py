@@ -173,7 +173,7 @@ async def test_write_rejects_a_cluster_that_is_not_the_resolved_one(
     make_runtime, fake_platform
 ) -> None:
     """FR-S2-013/AC-S2-006: a mismatched cluster fails closed as scope_violation."""
-    platform = fake_platform(cluster_map={"snd": "https://snd.example"})
+    platform = fake_platform(cluster_registry={"snd": "https://snd.example"})
     runtime = make_runtime(platform=platform)
 
     result = await runtime.call(
@@ -184,6 +184,40 @@ async def test_write_rejects_a_cluster_that_is_not_the_resolved_one(
 
     assert result["accepted"] is False
     assert result["error"]["code"] == "scope_violation"
+
+
+async def test_a_write_routes_to_the_target_cluster_and_stamps_it(
+    make_runtime, fake_platform, fake_platform_factory, settings
+) -> None:
+    """FR-S4-020/021/040: a write for cluster *B* lands on *B*, labelled with *B*."""
+    from luban_ci_mcp.operations import ArgoOperationBackend
+
+    home = fake_platform()
+    prd = fake_platform()
+    factory = fake_platform_factory(
+        registry={"snd": "https://snd.example", "prd": "https://prd.example"},
+        home=home,
+        clients={"prd": prd},
+    )
+    active = settings.model_copy(update={"operation_backend": "argo"})
+    runtime = make_runtime(
+        settings=active,
+        backend=ArgoOperationBackend(client_for=factory.client_for, settings=active),
+        platform_factory=factory,
+    )
+
+    result = await runtime.call(
+        "setup_python_app",
+        _identity(clusters=["snd", "prd"]),
+        {"target": {"project": "demo", "cluster": "prd"}, "app_name": "api"},
+    )
+
+    assert result["accepted"] is True
+    creates = [call for call in prd.calls if call[0] == "create_workflow"]
+    assert len(creates) == 1
+    assert creates[0][2]["metadata"]["labels"]["luban.io/cluster"] == "prd"
+    assert all(call[0] != "create_workflow" for call in home.calls)
+    assert result["result"]["target"]["cluster"] == "prd"
 
 
 # -- submit surface ----------------------------------------------------------

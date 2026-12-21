@@ -47,7 +47,7 @@ def _events(stream: io.StringIO) -> list[dict]:
 
 
 def _argo_backend(platform, settings: Settings) -> ArgoOperationBackend:
-    return ArgoOperationBackend(platform_factory=lambda: platform, settings=settings)
+    return ArgoOperationBackend(client_for=lambda cluster: platform, settings=settings)
 
 
 # -- plan surface ------------------------------------------------------------

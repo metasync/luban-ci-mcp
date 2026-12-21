@@ -27,7 +27,7 @@ def _settings(**overrides) -> Settings:
 
 def _backend(platform, settings: Settings | None = None) -> ArgoOperationBackend:
     return ArgoOperationBackend(
-        platform_factory=lambda: platform, settings=settings or _settings()
+        client_for=lambda cluster: platform, settings=settings or _settings()
     )
 
 
@@ -244,7 +244,11 @@ async def test_target_is_reconstructed_from_labels(fake_platform) -> None:
                 _workflow(
                     "run-1",
                     phase="Succeeded",
-                    labels={"luban.io/project": "demo", "luban.io/environment": "snd"},
+                    labels={
+                        "luban.io/project": "demo",
+                        "luban.io/environment": "snd",
+                        "luban.io/cluster": "prd",
+                    },
                 )
             ]
         }
@@ -253,4 +257,5 @@ async def test_target_is_reconstructed_from_labels(fake_platform) -> None:
 
     operation = await backend.poll("run-1")
 
-    assert operation.target == Target(project="demo", environment="snd")
+    # The resolved cluster is reconstructible from the workflow alone (FR-S4-040).
+    assert operation.target == Target(project="demo", environment="snd", cluster="prd")

@@ -6,16 +6,22 @@ control-plane API can replace it without touching any capability (Art. III).
 
 The concrete implementation authenticates with the pod's in-cluster
 ServiceAccount identity and never accepts a caller-supplied cluster: the cluster
-is resolved from ``luban-config`` ``cluster_map`` and the identity context
-(Art. V, VI, VIII).
+is resolved from the ``luban-config`` **cluster registry** and the identity
+context (Art. V, VI, VIII). A resolved cluster selects a per-cluster client that
+presents the caller's identity (FR-S4-030).
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import os
 from collections.abc import Callable, Sequence
-from typing import Any, Protocol, runtime_checkable
+from contextvars import ContextVar
+from dataclasses import dataclass
+from typing import Any, Literal, Protocol, runtime_checkable
+
+from .identity import caller_token, current_caller_identity
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +29,21 @@ ARGO_GROUP = "argoproj.io"
 ARGO_VERSION = "v1alpha1"
 DEFAULT_LUBAN_CONFIG_NAMESPACE = "luban-ci"
 DEFAULT_LUBAN_CONFIG_NAME = "luban-config"
+# The `luban-config` ConfigMap key holding the cluster registry (FR-S4-010).
+CLUSTER_REGISTRY_KEY = "cluster_registry"
+
+# The cluster resolved for the invocation in flight. Set by ``resolve_cluster``
+# so the single ``Runtime.call`` pipeline can stamp the *resolved* cluster on the
+# span and audit event without any handler handling clusters (FR-S4-050, Art. I).
+_RESOLVED_CLUSTER: ContextVar[str | None] = ContextVar("luban_resolved_cluster", default=None)
+
+
+def set_resolved_cluster(name: str | None) -> None:
+    _RESOLVED_CLUSTER.set(name)
+
+
+def current_resolved_cluster() -> str | None:
+    return _RESOLVED_CLUSTER.get()
 
 
 class PlatformError(Exception):
@@ -49,11 +70,172 @@ class TargetRejected(PlatformError):
     code = "scope_violation"
 
 
+@dataclass(frozen=True)
+class ClusterDescriptor:
+    """A registered cluster: its stable name plus how to reach and authenticate it.
+
+    Separates **cluster identity** from **environment** (FR-S4-011): a cluster
+    name is a stable id, never an ``snd``/``prd`` alias. ``auth`` selects how a
+    request presents the caller to that cluster (FR-S4-030).
+    """
+
+    name: str
+    server: str | None = None
+    auth: Literal["oidc", "impersonate"] = "impersonate"
+    # A server-side credential reference (a kubeconfig path mounted into the
+    # server) used only to *perform* the per-cluster caller impersonation — never
+    # a caller-supplied value and never a shared broad credential (Art. V).
+    credential: str | None = None
+
+
+ClusterRegistry = dict[str, ClusterDescriptor]
+
+
+def parse_cluster_registry(
+    payload: Any, *, default_auth: Literal["oidc", "impersonate"] = "impersonate"
+) -> ClusterRegistry:
+    """Parse the registry payload, fail-closed (FR-S4-010/011).
+
+    A name maps to either a bare server URL (auth defaults to ``default_auth``)
+    or a descriptor object
+    ``{"server": ..., "auth": "oidc"|"impersonate", "credential": <path>}``.
+    Anything else is an unavailable/misconfigured cluster and raises.
+    """
+    if payload in (None, ""):
+        return {}
+    if not isinstance(payload, dict):
+        raise ClusterUnreachable("luban-config 'cluster_registry' must be an object")
+    registry: ClusterRegistry = {}
+    for name, value in payload.items():
+        if isinstance(value, str):
+            registry[name] = ClusterDescriptor(name=name, server=value, auth=default_auth)
+            continue
+        if isinstance(value, dict):
+            auth = value.get("auth", default_auth)
+            if auth not in ("oidc", "impersonate"):
+                raise ClusterUnreachable(
+                    f"cluster '{name}' declares an unknown auth mode '{auth}'"
+                )
+            registry[name] = ClusterDescriptor(
+                name=name,
+                server=value.get("server"),
+                auth=auth,
+                credential=value.get("credential"),
+            )
+            continue
+        raise ClusterUnreachable(
+            f"cluster '{name}' descriptor must be a string or an object"
+        )
+    return registry
+
+
+def resolve_cluster(
+    *,
+    identity_clusters: Sequence[str],
+    registry: ClusterRegistry,
+    requested: str | None = None,
+) -> str:
+    """Resolve the target cluster from the registry + identity — never a raw arg.
+
+    The principal's granted clusters are intersected with the registered
+    clusters; an **empty intersection is a denial** — there is no silent
+    fallback to a default or first-registered cluster (FR-S4-012, AC-S4-003). A
+    caller-supplied ``requested`` cluster is honoured only when it is one of the
+    principal's granted, registered clusters; otherwise it is rejected
+    (``scope_violation``) so a caller can never target an unauthorized cluster
+    (FR-S4-013, AC-S4-007). With no ``requested`` cluster the resolution is
+    deterministic (the first granted∩registered name, FR-S4-041).
+    """
+    known = sorted(name for name in identity_clusters if name in registry)
+    if not known:
+        raise ClusterUnreachable("no granted cluster is registered for this principal")
+
+    if requested is not None:
+        if requested not in known:
+            raise TargetRejected(
+                f"requested cluster '{requested}' is not an authorized, registered cluster"
+            )
+        resolved = requested
+    else:
+        resolved = known[0]
+
+    set_resolved_cluster(resolved)
+    return resolved
+
+
+def caller_identity_headers(
+    descriptor: ClusterDescriptor,
+    *,
+    caller_token: str | None,
+    identity: Any | None,
+) -> list[tuple[str, str]]:
+    """The headers a cluster request carries to present the caller (FR-S4-030).
+
+    An ``oidc`` cluster is presented with the caller's **forwarded bearer
+    token**; otherwise the server **impersonates** the caller's subject/groups
+    (over the server SA on that cluster). Returns ordered ``(name, value)`` pairs
+    so repeated ``Impersonate-Group`` headers are preserved.
+    """
+    if descriptor.auth == "oidc":
+        return [("Authorization", f"Bearer {caller_token}")] if caller_token else []
+    headers: list[tuple[str, str]] = []
+    subject = getattr(identity, "subject", None)
+    if subject:
+        headers.append(("Impersonate-User", str(subject)))
+    for group in getattr(identity, "groups", None) or []:
+        headers.append(("Impersonate-Group", str(group)))
+    return headers
+
+
+def _append_header(api_client: Any, name: str, value: str) -> None:
+    """Set ``name`` on an ``ApiClient``, preserving repeats as a list."""
+    existing = api_client.default_headers.get(name)
+    if existing is None:
+        api_client.default_headers[name] = value
+    elif isinstance(existing, list):
+        existing.append(value)
+    else:
+        api_client.default_headers[name] = [existing, value]
+
+
+SERVICE_ACCOUNT_DIR = "/var/run/secrets/kubernetes.io/serviceaccount"
+
+
+def _cluster_api_client(descriptor: ClusterDescriptor) -> Any:
+    """The base ``ApiClient`` for a cluster, using the **server's** credential.
+
+    This is *not* the caller's credential — it is the server's own access to the
+    cluster, needed only to *perform* the per-request caller impersonation
+    (FR-S4-031, Art. V). A descriptor ``credential`` names a server-side
+    kubeconfig for that cluster; otherwise the server's in-cluster ServiceAccount
+    is used for its home cluster. The caller's identity is layered on as headers
+    by the caller, never as a shared broad credential.
+    """
+    from kubernetes import client
+    from kubernetes import config as k8s_config
+
+    if descriptor.credential:
+        api_client = k8s_config.new_client_from_config(config_file=descriptor.credential)
+        if descriptor.server:
+            api_client.configuration.host = descriptor.server
+        return api_client
+
+    configuration = client.Configuration()
+    configuration.host = descriptor.server or "https://kubernetes.default.svc"
+    token_path = os.path.join(SERVICE_ACCOUNT_DIR, "token")
+    if os.path.exists(token_path):
+        with open(token_path, encoding="utf-8") as handle:
+            bearer = handle.read().strip()
+        configuration.api_key = {"authorization": f"Bearer {bearer}"}
+        configuration.ssl_ca_cert = os.path.join(SERVICE_ACCOUNT_DIR, "ca.crt")
+    return client.ApiClient(configuration=configuration)
+
+
 @runtime_checkable
 class PlatformClient(Protocol):
     """The reads the capabilities need. Backed by Kubernetes today."""
 
-    def cluster_map(self) -> dict[str, str]: ...
+    def cluster_registry(self) -> ClusterRegistry: ...
 
     def list_workflows(
         self, namespace: str, *, label_selector: str | None = None
@@ -74,34 +256,17 @@ class PlatformClient(Protocol):
     def list_namespaces(self, *, label_selector: str | None = None) -> list[dict[str, Any]]: ...
 
 
-def resolve_cluster(
-    *,
-    identity_clusters: Sequence[str],
-    cluster_map: dict[str, str],
-    requested: str | None = None,
-) -> str:
-    """Resolve the target cluster from config + identity — never from a raw arg.
+@runtime_checkable
+class PlatformClientFactory(Protocol):
+    """Resolves the cluster registry and a per-cluster client (FR-S4-010…022)."""
 
-    The principal's granted clusters are intersected with the registered
-    ``cluster_map``; an explicit ``requested`` cluster is only accepted when it
-    equals the resolved one, otherwise it is rejected (FR-S1-021, AC-S1-008).
-    """
-    known = [name for name in identity_clusters if name in cluster_map]
-    if not known:
-        known = sorted(cluster_map)
-    if not known:
-        raise ClusterUnreachable("no registered cluster is available for this principal")
+    def registry(self) -> ClusterRegistry: ...
 
-    resolved = known[0]
-    if requested is not None and requested != resolved:
-        raise TargetRejected(
-            f"requested cluster '{requested}' does not match the resolved cluster '{resolved}'"
-        )
-    return resolved
+    def client_for(self, cluster: str | None) -> PlatformClient: ...
 
 
 class KubernetesPlatformClient:
-    """In-cluster read client. Holds no caller-supplied credentials (Art. V)."""
+    """A Kubernetes-backed client bound to one cluster (Art. V)."""
 
     def __init__(
         self,
@@ -110,12 +275,16 @@ class KubernetesPlatformClient:
         custom_api: Any,
         luban_config_namespace: str = DEFAULT_LUBAN_CONFIG_NAMESPACE,
         luban_config_name: str = DEFAULT_LUBAN_CONFIG_NAME,
+        registry_key: str = CLUSTER_REGISTRY_KEY,
+        default_auth: Literal["oidc", "impersonate"] = "impersonate",
     ) -> None:
         self._core = core_api
         self._custom = custom_api
         self._luban_config_namespace = luban_config_namespace
         self._luban_config_name = luban_config_name
-        self._cluster_map: dict[str, str] | None = None
+        self._registry_key = registry_key
+        self._default_auth = default_auth
+        self._registry: ClusterRegistry | None = None
 
     @classmethod
     def from_in_cluster(
@@ -123,7 +292,14 @@ class KubernetesPlatformClient:
         *,
         luban_config_namespace: str = DEFAULT_LUBAN_CONFIG_NAMESPACE,
         luban_config_name: str = DEFAULT_LUBAN_CONFIG_NAME,
+        registry_key: str = CLUSTER_REGISTRY_KEY,
+        default_auth: Literal["oidc", "impersonate"] = "impersonate",
     ) -> "KubernetesPlatformClient":
+        """The server's own cluster, authenticated by its in-cluster SA (Art. V).
+
+        Used to read the cluster registry and readiness signals; per-cluster
+        operations resolve their own client via :meth:`for_cluster`.
+        """
         from kubernetes import client
         from kubernetes import config as k8s_config
 
@@ -133,19 +309,61 @@ class KubernetesPlatformClient:
             custom_api=client.CustomObjectsApi(),
             luban_config_namespace=luban_config_namespace,
             luban_config_name=luban_config_name,
+            registry_key=registry_key,
+            default_auth=default_auth,
+        )
+
+    @classmethod
+    def for_cluster(
+        cls,
+        descriptor: ClusterDescriptor,
+        *,
+        caller_token: str | None = None,
+        identity: Any | None = None,
+        luban_config_namespace: str = DEFAULT_LUBAN_CONFIG_NAMESPACE,
+        luban_config_name: str = DEFAULT_LUBAN_CONFIG_NAME,
+        registry_key: str = CLUSTER_REGISTRY_KEY,
+        default_auth: Literal["oidc", "impersonate"] = "impersonate",
+    ) -> "KubernetesPlatformClient":
+        """A client bound to ``descriptor`` that presents the caller's identity.
+
+        The request carries the caller's forwarded token (``oidc``) or the
+        impersonation headers (``impersonate``) — never a shared broad credential
+        (FR-S4-030/031, Art. V). The server's own credential for the cluster (a
+        descriptor ``credential`` kubeconfig, else its in-cluster ServiceAccount)
+        is used only to *perform* that per-request call.
+        """
+        from kubernetes import client
+
+        api_client = _cluster_api_client(descriptor)
+        for name, value in caller_identity_headers(
+            descriptor, caller_token=caller_token, identity=identity
+        ):
+            _append_header(api_client, name, value)
+        return cls(
+            core_api=client.CoreV1Api(api_client),
+            custom_api=client.CustomObjectsApi(api_client),
+            luban_config_namespace=luban_config_namespace,
+            luban_config_name=luban_config_name,
+            registry_key=registry_key,
+            default_auth=default_auth,
         )
 
     # -- reads -----------------------------------------------------------
 
-    def cluster_map(self) -> dict[str, str]:
-        if self._cluster_map is None:
+    def cluster_registry(self) -> ClusterRegistry:
+        """The registered clusters, read once from ``luban-config`` (FR-S4-010)."""
+        if self._registry is None:
             raw = self.get_configmap(self._luban_config_namespace, self._luban_config_name)
             data = raw.get("data", {}) if isinstance(raw, dict) else {}
             try:
-                self._cluster_map = json.loads(data.get("cluster_map") or "{}")
+                payload = json.loads(data.get(self._registry_key) or "{}")
             except json.JSONDecodeError as exc:
-                raise ClusterUnreachable("luban-config 'cluster_map' is not valid JSON") from exc
-        return self._cluster_map
+                raise ClusterUnreachable(
+                    f"luban-config '{self._registry_key}' is not valid JSON"
+                ) from exc
+            self._registry = parse_cluster_registry(payload, default_auth=self._default_auth)
+        return self._registry
 
     def list_workflows(
         self, namespace: str, *, label_selector: str | None = None
@@ -237,3 +455,58 @@ def _map_error(exc: Exception) -> PlatformError:
     if status == 404:
         return TargetNotFound(str(exc))
     return ClusterUnreachable(str(exc))
+
+
+class KubernetesPlatformFactory:
+    """Resolves the registry and a per-cluster client from configuration.
+
+    The registry is read from the server's own cluster; a client is built per
+    resolved cluster, presenting the caller's identity (FR-S4-030). A cluster
+    absent from the registry is unavailable — there is no default substitution
+    (FR-S4-010). Clients are not cached across requests because the presented
+    identity is per-request (Art. V).
+    """
+
+    def __init__(
+        self,
+        *,
+        luban_config_namespace: str = DEFAULT_LUBAN_CONFIG_NAMESPACE,
+        luban_config_name: str = DEFAULT_LUBAN_CONFIG_NAME,
+        registry_key: str = CLUSTER_REGISTRY_KEY,
+        default_auth: Literal["oidc", "impersonate"] = "impersonate",
+        home_client: KubernetesPlatformClient | None = None,
+    ) -> None:
+        self._luban_config_namespace = luban_config_namespace
+        self._luban_config_name = luban_config_name
+        self._registry_key = registry_key
+        self._default_auth = default_auth
+        self._home_client = home_client
+
+    def _home(self) -> KubernetesPlatformClient:
+        if self._home_client is None:
+            self._home_client = KubernetesPlatformClient.from_in_cluster(
+                luban_config_namespace=self._luban_config_namespace,
+                luban_config_name=self._luban_config_name,
+                registry_key=self._registry_key,
+                default_auth=self._default_auth,
+            )
+        return self._home_client
+
+    def registry(self) -> ClusterRegistry:
+        return self._home().cluster_registry()
+
+    def client_for(self, cluster: str | None) -> PlatformClient:
+        if cluster is None:
+            return self._home()
+        descriptor = self.registry().get(cluster)
+        if descriptor is None:
+            raise ClusterUnreachable(f"cluster '{cluster}' is not registered")
+        return KubernetesPlatformClient.for_cluster(
+            descriptor,
+            caller_token=caller_token(),
+            identity=current_caller_identity(),
+            luban_config_namespace=self._luban_config_namespace,
+            luban_config_name=self._luban_config_name,
+            registry_key=self._registry_key,
+            default_auth=self._default_auth,
+        )

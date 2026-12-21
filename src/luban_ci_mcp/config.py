@@ -121,6 +121,17 @@ class Settings(BaseSettings):
     # `links.workflow_url`/`links.logs_url` (FR-S2-011).
     workflow_ui_base_url: str | None = None
 
+    # --- S4 multi-cluster (FR-S4-010 … FR-S4-041) ---
+    # The `luban-config` ConfigMap key holding the cluster registry (name →
+    # descriptor). The registry is configuration, never caller-supplied
+    # (FR-S4-010, Art. VIII).
+    cluster_registry_key: str = "cluster_registry"
+    # Default per-cluster auth mode when a descriptor does not declare one:
+    # `impersonate` (the server SA impersonates the caller) or `oidc` (forward the
+    # caller's bearer token). `impersonate` is the safe default — it needs no
+    # trusting-cluster OIDC setup (FR-S4-030/031).
+    cluster_default_auth: Literal["oidc", "impersonate"] = "impersonate"
+
     # --- S3 platform bootstrap & readiness (FR-S3-010 … FR-S3-042) ---
     # The platform-maintained status marker ConfigMap. Its presence is the
     # authoritative readiness signal (FR-S3-011); it is read from the Luban CI

@@ -30,6 +30,9 @@ if TYPE_CHECKING:  # pragma: no cover
 TOOL_LABEL = "luban.io/tool"
 PROJECT_LABEL = "luban.io/project"
 ENVIRONMENT_LABEL = "luban.io/environment"
+# The resolved cluster a submission was routed to, so an Operation is
+# reconstructible from the workflow alone (FR-S4-040, §11 Q4).
+CLUSTER_LABEL = "luban.io/cluster"
 
 
 @dataclass(frozen=True)
@@ -231,26 +234,30 @@ class ArgoOperationBackend:
 
     Submissions carry a ``workflowTemplateRef`` (the server never re-implements
     orchestration, Art. III) and are created server-side in the configured
-    namespace. ``operation_id`` is the workflow name; poll/result/cancel read it
-    back and map its phase onto the ``Operation`` contract (FR-S2-010/011/014).
+    namespace on the **resolved cluster**'s API server (FR-S4-020). ``operation_id``
+    is the workflow name; poll/result/cancel read it back from the cluster it was
+    submitted to and map its phase onto the ``Operation`` contract
+    (FR-S2-010/011/014, FR-S4-021).
     """
 
     def __init__(
         self,
         *,
-        platform_factory: Callable[[], "PlatformClient"],
+        client_for: Callable[[str | None], "PlatformClient"],
         settings: "Settings",
         namespace: str | None = None,
     ) -> None:
-        self._platform_factory = platform_factory
+        self._client_for = client_for
         self._settings = settings
         self._namespace = namespace or settings.workflow_submit_namespace
-        self._platform: "PlatformClient | None" = None
+        # operation_id -> resolved cluster, so poll/result/cancel read back from
+        # the cluster the operation was submitted to (FR-S4-021, AC-S4-006). The
+        # workflow's cluster label is the durable correlation; this transient map
+        # avoids resolving the registry on every read-back.
+        self._operation_clusters: dict[str, str | None] = {}
 
-    def _client(self) -> "PlatformClient":
-        if self._platform is None:
-            self._platform = self._platform_factory()
-        return self._platform
+    def _client(self, cluster: str | None) -> "PlatformClient":
+        return self._client_for(cluster)
 
     async def submit(
         self,
@@ -262,7 +269,8 @@ class ArgoOperationBackend:
     ) -> Operation:
         if submission is None:  # pragma: no cover - guarded by the write handlers
             raise ValueError("the Argo backend requires a rendered WorkflowSubmission")
-        client = self._client()
+        cluster = submission.cluster
+        client = self._client(cluster)
         namespace = submission.namespace  # server-resolved (FR-S2-013)
 
         key = submission.labels.get(self._settings.idempotency_label)
@@ -272,23 +280,29 @@ class ArgoOperationBackend:
             selector = f"{self._settings.idempotency_label}={key},{TOOL_LABEL}={submission.tool}"
             existing = client.list_workflows(namespace, label_selector=selector)
             if existing:
-                return self._operation(existing[0], namespace, tool=tool, target=target)
+                return self._record(
+                    existing[0], namespace, tool=tool, target=target, cluster=cluster
+                )
 
         manifest = self._manifest(submission)
         created = client.create_workflow(namespace, manifest)
-        return self._operation(created, namespace, tool=tool, target=target)
+        return self._record(created, namespace, tool=tool, target=target, cluster=cluster)
 
     async def poll(self, operation_id: str) -> Operation:
-        workflow = self._client().get_workflow(self._namespace, operation_id)
-        return self._operation(workflow, self._namespace)
+        cluster = self._operation_clusters.get(operation_id)
+        workflow = self._client(cluster).get_workflow(self._namespace, operation_id)
+        return self._operation(workflow, self._namespace, cluster=cluster)
 
     async def result(self, operation_id: str) -> Operation:
         return await self.poll(operation_id)
 
     async def cancel(self, operation_id: str) -> Operation:
-        client = self._client()
+        cluster = self._operation_clusters.get(operation_id)
+        client = self._client(cluster)
         client.terminate_workflow(self._namespace, operation_id)
-        operation = self._operation(client.get_workflow(self._namespace, operation_id), self._namespace)
+        operation = self._operation(
+            client.get_workflow(self._namespace, operation_id), self._namespace, cluster=cluster
+        )
         if operation.phase not in ("succeeded", "failed", "partial", "cancelled"):
             now = utcnow()
             operation.phase = "cancelled"
@@ -297,6 +311,22 @@ class ArgoOperationBackend:
         return operation
 
     # -- helpers ---------------------------------------------------------
+
+    def _record(
+        self,
+        workflow: dict,
+        namespace: str,
+        *,
+        cluster: str | None,
+        tool: str | None = None,
+        target: Target | None = None,
+    ) -> Operation:
+        operation = self._operation(
+            workflow, namespace, tool=tool, target=target, cluster=cluster
+        )
+        if operation.operation_id:
+            self._operation_clusters[operation.operation_id] = cluster
+        return operation
 
     def _manifest(self, submission: WorkflowSubmission) -> dict:
         template_ref: dict[str, Any] = {"name": submission.template}
@@ -331,12 +361,21 @@ class ArgoOperationBackend:
         *,
         tool: str | None = None,
         target: Target | None = None,
+        cluster: str | None = None,
     ) -> Operation:
         metadata = workflow.get("metadata") or {}
         status = workflow.get("status") or {}
         labels = metadata.get("labels") or {}
         name = str(metadata.get("name") or "")
         resolved_target = target or self._target_from_labels(labels)
+        if cluster is not None:
+            # Always stamp the *resolved* cluster, never a caller-supplied value
+            # (FR-S4-040).
+            resolved_target = Target(
+                project=resolved_target.project if resolved_target else None,
+                environment=resolved_target.environment if resolved_target else None,
+                cluster=cluster,
+            )
         now = utcnow()
         return Operation(
             operation_id=name,
@@ -353,9 +392,10 @@ class ArgoOperationBackend:
     def _target_from_labels(self, labels: dict) -> Target | None:
         project = labels.get(PROJECT_LABEL)
         environment = labels.get(ENVIRONMENT_LABEL)
-        if project is None and environment is None:
+        cluster = labels.get(CLUSTER_LABEL)
+        if project is None and environment is None and cluster is None:
             return None
-        return Target(project=project, environment=environment)  # type: ignore[arg-type]
+        return Target(project=project, environment=environment, cluster=cluster)  # type: ignore[arg-type]
 
     def _links(self, namespace: str, name: str) -> OperationLinks | None:
         base = self._settings.workflow_ui_base_url

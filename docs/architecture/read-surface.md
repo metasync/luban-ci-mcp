@@ -45,11 +45,12 @@ This mapping already lives on the ArgoCD objects, so S1 needs no change to Luban
 
 ## Cluster resolution
 
-The `cluster` dimension is resolved **server-side** on every read, from
-`luban-config` `cluster_map` intersected with the caller's granted clusters
-(Art. VI). A caller-supplied `cluster` is accepted only when it equals the resolved
-cluster; otherwise the read is rejected (`scope_violation`) — the read never trusts a
-raw target (Art. VIII, AC-S1-008).
+The `cluster` dimension is resolved **server-side** on every read, from the
+`luban-config` `cluster_registry` intersected with the caller's granted clusters
+(Art. VI; the cluster grant is a coarse, fail-closed guard — the target cluster's
+own RBAC stays the source of truth). A caller-supplied `cluster` is accepted only
+when it equals the resolved cluster; otherwise the read is rejected
+(`scope_violation`) — the read never trusts a raw target (Art. VIII, AC-S1-008).
 
 ## Error semantics
 
@@ -58,7 +59,7 @@ an empty result when the caller/dependency was actually denied:
 
 | Code | Raised when |
 |---|---|
-| `cluster_unreachable` | The API is unreachable, or `cluster_map` is missing/invalid. |
+| `cluster_unreachable` | The API is unreachable, no granted cluster is registered, or `cluster_registry` is missing/invalid. |
 | `rbac_denied` | The ServiceAccount is not permitted to read the resource (HTTP 403). |
 | `not_found` | The target resource does not exist (HTTP 404). |
 | `scope_violation` | The target is outside the caller's tenant scope, or a caller-supplied cluster does not match the resolved one. |

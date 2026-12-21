@@ -43,7 +43,7 @@ arguments, and returns the submission — no workflow is created:
 The plan is **deterministic**: the same arguments produce a byte-identical plan,
 so it is safe to diff, cache, or attach to a change request (FR-S2-031). It
 submits no workflow and mutates nothing: the only cluster interaction is a
-read-only cluster-map lookup that resolves the target cluster exactly as the
+read-only cluster-registry lookup that resolves the target cluster exactly as the
 apply path does — the fake platform records **zero** workflow calls during a plan
 (FR-S2-030).
 

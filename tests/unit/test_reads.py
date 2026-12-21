@@ -263,14 +263,55 @@ async def test_platform_failure_is_returned_as_a_failed_envelope(
     }
 
 
-async def test_a_cluster_that_is_not_the_resolved_one_is_rejected(
+async def test_a_cluster_the_caller_is_not_granted_is_denied(
     make_runtime, fake_platform
 ) -> None:
-    """AC-S1-008 through the runtime: an unsafe target is rejected."""
-    platform = fake_platform(cluster_map={"snd": "https://snd", "prd": "https://prd"})
+    """AC-S4-007: a caller-supplied cluster outside the caller's grants is denied.
+
+    The single pipeline runs the coarse cluster-grant check before any handler, so
+    an unauthorized cluster never reaches a read (FR-S4-013/014, Art. I/VIII).
+    """
+    platform = fake_platform(cluster_registry={"snd": "https://snd", "prd": "https://prd"})
     runtime = make_runtime(platform=platform)
 
     result = await runtime.call("list_tenants", _identity(), {"cluster": "prd"})
 
     assert result["accepted"] is False
-    assert result["error"]["code"] == "scope_violation"
+    assert "cluster 'prd'" in result["denied_reason"]
+    assert platform.calls == []
+
+
+async def test_a_granted_but_unregistered_cluster_is_unreachable(
+    make_runtime, fake_platform
+) -> None:
+    """AC-S4-004: a granted cluster absent from the registry fails closed."""
+    platform = fake_platform(cluster_registry={"prd": "https://prd"})
+    runtime = make_runtime(platform=platform)
+
+    result = await runtime.call("list_tenants", _identity(clusters=["snd"]), {"cluster": "snd"})
+
+    assert result["accepted"] is False
+    assert result["error"]["code"] == "cluster_unreachable"
+
+
+async def test_a_read_routes_to_the_requested_cluster(
+    make_runtime, fake_platform, fake_platform_factory
+) -> None:
+    """AC-S4-001/006: an authorized, registered cluster routes to its own client."""
+    # The home client stands in for `snd`; `prd` gets its own client so routing is
+    # observable — a read for `prd` must never touch the home client.
+    home = fake_platform()
+    prd = fake_platform()
+    factory = fake_platform_factory(
+        registry={"snd": "https://snd", "prd": "https://prd"},
+        home=home,
+        clients={"prd": prd},
+    )
+    runtime = make_runtime(platform_factory=factory)
+
+    await runtime.call(
+        "list_applications", _identity(clusters=["snd", "prd"]), {"cluster": "prd"}
+    )
+
+    assert any(call[0] == "list_applications" for call in prd.calls)
+    assert all(call[0] != "list_applications" for call in home.calls)

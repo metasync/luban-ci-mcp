@@ -58,9 +58,10 @@ Argo workflow.status.phase        Operation.phase
 The **submission namespace** is resolved from the target environment plus
 configuration (`LUBAN_CI_MCP_WORKFLOW_SUBMIT_NAMESPACE`); a caller-supplied
 namespace is rejected as a `scope_violation`. The **cluster** is
-resolved from `luban-config` `cluster_map` intersected with the caller's granted
-clusters, exactly as S1 reads do; a mismatched caller-supplied cluster is
-rejected (FR-S2-013, Art. VI, Art. VIII).
+resolved from the `luban-config` `cluster_registry` intersected with the caller's
+granted clusters, exactly as S1 reads do; a mismatched caller-supplied cluster is
+rejected (FR-S2-013, Art. VI, Art. VIII). The resolved cluster selects the API
+client the submission and read-back use (FR-S4-020/021).
 
 ## Attribution & idempotency
 
@@ -73,8 +74,9 @@ Every submitted workflow is stamped with:
   namespace; a match returns the existing `Operation` and creates **no second
   workflow** (AC-S2-003).
 - Internal bookkeeping (`luban.io/tool`, `luban.io/project`,
-  `luban.io/environment`) so an operation can be reconstructed from the workflow
-  alone.
+  `luban.io/environment`, `luban.io/cluster`) so an operation can be reconstructed
+  from the workflow alone; `luban.io/cluster` is the **resolved** cluster, never a
+  caller-supplied value (FR-S4-040).
 
 ## Plan and apply never diverge
 
@@ -82,7 +84,7 @@ A single shared `render_submission()` helper computes the exact submission.
 Both `render_plan` and every mutating tool's `dry_run` path call it, so the plan
 is **byte-identical** to what the apply submits, with **no mutation and no
 workflow submission** — the target cluster is resolved via a read-only
-cluster-map lookup (FR-S2-030/031/032). See the
+cluster-registry lookup (FR-S2-030/031/032). See the
 [plan/apply guide](../guides/plan-apply.md).
 
 ## Governance is inherited, not re-implemented
@@ -110,7 +112,7 @@ Writes **fail closed** with the same distinct, audited codes as reads:
 
 | Code | Raised when |
 |---|---|
-| `cluster_unreachable` | The API is unreachable, or `cluster_map` is missing/invalid. |
+| `cluster_unreachable` | The API is unreachable, no granted cluster is registered, or `cluster_registry` is missing/invalid. |
 | `rbac_denied` | The ServiceAccount is not permitted to submit (HTTP 403). |
 | `not_found` | The referenced `WorkflowTemplate` or workflow does not exist (HTTP 404) — e.g. a `register-*` template not yet installed. |
 | `scope_violation` | The target is outside the caller's tenant scope, a caller-supplied namespace is present, or a caller-supplied cluster does not match the resolved one. |

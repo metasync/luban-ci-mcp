@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/render-plan.schema.json",
   "title": "Luban CI MCP render plan",
-  "description": "The exact workflow submission a submit capability would perform (FR-S2-030). Computed in-process and read-only — it mutates nothing and submits no workflow (the target cluster is resolved via a read-only cluster-map lookup); `render_plan` returns it and a mutating tool invoked with `dry_run: true` returns the identical object, so the plan and the apply can never diverge (FR-S2-032).",
+  "description": "The exact workflow submission a submit capability would perform (FR-S2-030). Computed in-process and read-only — it mutates nothing and submits no workflow (the target cluster is resolved via a read-only cluster-registry lookup); `render_plan` returns it and a mutating tool invoked with `dry_run: true` returns the identical object, so the plan and the apply can never diverge (FR-S2-032).",
   "$ref": "#/$defs/RenderPlan",
   "$defs": {
     "RenderPlan": {

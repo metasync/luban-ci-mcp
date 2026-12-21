@@ -28,6 +28,7 @@ from .identity import (
     authorize,
     effective_target,
     principal_key,
+    set_caller_identity,
     tier_denial,
 )
 from .observability import AuditEmitter, arguments_digest, init_tracing
@@ -37,7 +38,14 @@ from .operations import (
     OperationBackend,
     OperationNotFound,
 )
-from .platform import KubernetesPlatformClient, PlatformClient, PlatformError
+from .platform import (
+    KubernetesPlatformFactory,
+    PlatformClient,
+    PlatformClientFactory,
+    PlatformError,
+    current_resolved_cluster,
+    set_resolved_cluster,
+)
 from .policies import AllowAllPolicy, LocalConfigPolicy, PolicyDecisionProvider
 from .ratelimit import RateLimiter
 from .readiness import clear_advisory, current_advisory
@@ -88,7 +96,7 @@ class Runtime:
         audit: AuditEmitter,
         tracer: trace.Tracer,
         limiter: RateLimiter | None = None,
-        platform_factory: Callable[[], PlatformClient] | None = None,
+        platform_factory: PlatformClientFactory | None = None,
     ) -> None:
         self.settings = settings
         self.catalog = catalog
@@ -101,24 +109,29 @@ class Runtime:
             max_requests=settings.rate_limit_max_writes,
         )
         self._platform_factory = platform_factory
-        self._platform: PlatformClient | None = None
 
-    def platform_client(self) -> PlatformClient:
-        """Return the platform read client, building it lazily on first use.
+    def _factory(self) -> PlatformClientFactory:
+        if self._platform_factory is None:
+            self._platform_factory = KubernetesPlatformFactory(
+                luban_config_namespace=self.settings.platform_luban_config_namespace,
+                luban_config_name=self.settings.platform_luban_config_name,
+                registry_key=self.settings.cluster_registry_key,
+                default_auth=self.settings.cluster_default_auth,
+            )
+        return self._platform_factory
 
-        The in-cluster client is only constructed when a read actually needs it,
-        so local runs and tests that never read do not require a cluster.
+    def platform_client(self, cluster: str | None = None) -> PlatformClient:
+        """The read client for ``cluster`` (or the server's own cluster).
+
+        A cluster that is not registered is unavailable — there is no default
+        substitution (FR-S4-010). The client is resolved lazily so local runs and
+        tests that never read do not require a cluster.
         """
-        if self._platform is None:
-            factory = self._platform_factory or self._default_platform_factory
-            self._platform = factory()
-        return self._platform
+        return self._factory().client_for(cluster)
 
-    def _default_platform_factory(self) -> PlatformClient:
-        return KubernetesPlatformClient.from_in_cluster(
-            luban_config_namespace=self.settings.platform_luban_config_namespace,
-            luban_config_name=self.settings.platform_luban_config_name,
-        )
+    def cluster_registry(self) -> dict[str, Any]:
+        """The registered clusters, read from configuration (FR-S4-010)."""
+        return self._factory().registry()
 
     async def call(
         self,
@@ -128,6 +141,11 @@ class Runtime:
     ) -> dict[str, Any]:
         arguments = arguments or {}
         clear_advisory()  # a per-invocation advisory never leaks across calls
+        set_resolved_cluster(None)  # likewise the resolved cluster (FR-S4-050)
+        # Present *this* caller to whatever cluster the call resolves to: a
+        # per-cluster client forwards the token / impersonates the subject, never
+        # a shared broad credential (FR-S4-030/031, Art. V).
+        set_caller_identity(identity)
         entry = self.catalog.get(name)
         if entry is None:
             raise CapabilityNotFound(name)
@@ -149,6 +167,8 @@ class Runtime:
             span.set_attribute("mcp.risk_tier", entry.risk_tier)
             if target is not None and target.project:
                 span.set_attribute("mcp.project", target.project)
+            if target is not None and target.cluster:
+                span.set_attribute("mcp.cluster", target.cluster)
             trace_id = format(span.get_span_context().trace_id, "032x")
 
             if decision.outcome == "deny":
@@ -253,6 +273,9 @@ class Runtime:
                 return {"accepted": False, "error": {"code": exc.code, "message": str(exc)}}
 
             operation_id = result.get("operation_id") if isinstance(result, dict) else None
+            resolved = current_resolved_cluster()
+            if resolved is not None:
+                span.set_attribute("mcp.cluster", resolved)
             self._audit(
                 identity=identity,
                 entry=entry,
@@ -304,6 +327,15 @@ class Runtime:
         operation_id: str | None = None,
         reason: str | None = None,
     ) -> None:
+        # Carry the *resolved* cluster on the single audit event, even when the
+        # caller supplied no cluster (FR-S4-050, Art. IX).
+        cluster = current_resolved_cluster()
+        if cluster is not None and (target is None or target.cluster is None):
+            target = Target(
+                project=target.project if target else None,
+                environment=target.environment if target else None,
+                cluster=cluster,
+            )
         event = AuditEvent(
             event_id=str(uuid.uuid4()),
             timestamp=utcnow(),
@@ -328,10 +360,22 @@ class Runtime:
 
 
 def _extract_target(arguments: dict[str, Any]) -> Target | None:
+    """The invocation's target, folding a top-level ``cluster`` argument in.
+
+    Folding the ``cluster`` argument (reads pass it top-level) into the target
+    lets the single pipeline run the coarse cluster-grant check before any handler
+    runs, so an unauthorized cluster is denied uniformly (FR-S4-013/014).
+    """
     raw = arguments.get("target")
-    if not isinstance(raw, dict):
-        return None
-    return Target.model_validate(raw)
+    target = Target.model_validate(raw) if isinstance(raw, dict) else None
+    cluster = arguments.get("cluster")
+    if cluster is not None and (target is None or target.cluster is None):
+        return Target(
+            project=target.project if target else None,
+            environment=target.environment if target else None,
+            cluster=str(cluster),
+        )
+    return target
 
 
 def _build_policy(settings: Settings) -> PolicyDecisionProvider:
@@ -358,12 +402,13 @@ def build_runtime(settings: Settings) -> Runtime:
         tracer=init_tracing(settings),
     )
     # Backend selection by configuration (FR-S2-015). The Argo-backed backend
-    # shares the runtime's single platform client, so reads and writes talk to
-    # the cluster through the same in-cluster identity (Art. V). No handler
-    # branches on which backend is live.
+    # resolves a per-cluster client through the runtime, so a submission and its
+    # read-back talk to the cluster the operation was routed to, presenting the
+    # caller's identity (FR-S4-020/021/030, Art. V). No handler branches on
+    # which backend is live.
     if settings.operation_backend == "argo":
         runtime.backend = ArgoOperationBackend(
-            platform_factory=runtime.platform_client,
+            client_for=runtime.platform_client,
             settings=settings,
         )
     return runtime

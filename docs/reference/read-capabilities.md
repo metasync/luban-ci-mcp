@@ -35,7 +35,7 @@ All settings are environment-driven with the `LUBAN_CI_MCP_` prefix; see
 | `platform_argocd_namespace` | `argocd` | Namespace holding `Application`/`AppProject` CRs. |
 | `platform_gateway_namespace` | `gateway` | Shared namespace treated as an extra registry candidate. |
 | `platform_luban_config_namespace` | `luban-ci` | Namespace of the system `luban-config`. |
-| `platform_luban_config_name` | `luban-config` | System ConfigMap holding `cluster_map`. |
+| `platform_luban_config_name` | `luban-config` | System ConfigMap holding the `cluster_registry`. |
 | `platform_registry_app` | `dagster-gateway` | Gateway app whose `<app>-registry` ConfigMap records platforms. |
 | `platform_code_location_configmap` | `dagster-workspace` | Platform ConfigMap holding `workspace.yaml`. |
 | `platform_app_type_configmaps` | `[]` | Extra app-type ConfigMaps layered onto `luban-config`. |

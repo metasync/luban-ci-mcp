@@ -27,6 +27,7 @@ def test_render_plan_payload_validates(validate, schemas: dict[str, dict]) -> No
             "luban.io/requested-by": "user-1",
             "luban.io/project": "demo",
             "luban.io/environment": "snd",
+            "luban.io/cluster": "snd",
             "luban.io/idempotency-key": "abc-123",
         },
         target=Target(project="demo", environment="snd", cluster="snd"),

@@ -162,7 +162,7 @@ readiness is heuristic-`true`, the tool likewise proceeds with an advisory
 | `platform_not_bootstrapped` | A project-scoped write runs while readiness is conclusively `false`. | Run `bootstrap_platform` first (see the [setup-order guide](../guides/setup-order.md)). |
 | `scope_violation` | `bootstrap_platform` is called without `git_organization` and no default is configured. | Supply `git_organization` or configure `bootstrap_default_git_organization`. |
 | `rbac_denied` | The ServiceAccount is not permitted to read the status ConfigMap or submit. | Grant the S1 read ClusterRole + the S2 submit verb. |
-| `cluster_unreachable` | The API is unreachable, or `cluster_map` is missing/invalid. | Restore cluster connectivity / `luban-config`. |
+| `cluster_unreachable` | The API is unreachable, no granted cluster is registered, or `cluster_registry` is missing/invalid. | Restore cluster connectivity / `luban-config`. |
 
 A caller **without** the `platform:admin` scope is denied (and audited) before
 any workflow is created:

@@ -14,7 +14,7 @@ import pytest
 
 from luban_ci_mcp.contracts import IdentityContext
 from luban_ci_mcp.operations import TOOL_LABEL, MockOperationBackend
-from luban_ci_mcp.platform import RBACDenied
+from luban_ci_mcp.platform import RBACDenied, parse_cluster_registry
 from luban_ci_mcp.readiness import (
     BOOTSTRAP_TOOL,
     PLATFORM_NOT_BOOTSTRAPPED,
@@ -59,8 +59,8 @@ class _UnreadableClient:
     def list_workflows(self, namespace: str, *, label_selector: str | None = None) -> list:
         raise RBACDenied("cannot list workflows")
 
-    def cluster_map(self) -> dict:
-        return {"snd": "https://snd.example"}
+    def cluster_registry(self) -> dict:
+        return parse_cluster_registry({"snd": "https://snd.example"})
 
 
 class _RecordingBackend(MockOperationBackend):

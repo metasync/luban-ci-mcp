@@ -15,7 +15,11 @@ from starlette.responses import JSONResponse
 from .capabilities import Runtime, build_runtime
 from .config import Settings
 from .contracts import IdentityContext
-from .identity import KeycloakTokenVerifier, build_identity_context
+from .identity import (
+    KeycloakTokenVerifier,
+    build_identity_context,
+    set_caller_token,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -48,7 +52,12 @@ def _current_identity(settings: Settings) -> IdentityContext:
         if settings.auth_enabled:  # pragma: no cover - auth layer rejects first
             raise RuntimeError("authenticated request reached the handler without a token")
         logger.warning("authentication disabled: using a local development identity")
+        set_caller_token(None)
         return _dev_identity(settings)
+    # Retain this request's bearer token so a per-cluster `oidc` request can
+    # forward the caller's own token — never a shared broad credential
+    # (FR-S4-030/031, Art. V). Cleared for the next request by Runtime.call.
+    set_caller_token(token.token)
     return build_identity_context(token, settings)
 
 

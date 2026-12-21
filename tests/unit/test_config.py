@@ -80,3 +80,25 @@ def test_auth_enabled_when_jwks_present() -> None:
 def test_invalid_port_rejected(port: int) -> None:
     with pytest.raises(ValidationError):
         Settings(port=port)
+
+
+# -- S4 multi-cluster (FR-S4-061) -------------------------------------------
+
+
+def test_cluster_settings_defaults_are_safe(settings: Settings) -> None:
+    """FR-S4-061: the registry key and per-cluster auth mode are configuration."""
+    assert settings.cluster_registry_key == "cluster_registry"
+    assert settings.cluster_default_auth == "impersonate"
+
+
+def test_cluster_settings_are_environment_driven(monkeypatch) -> None:
+    monkeypatch.setenv("LUBAN_CI_MCP_CLUSTER_REGISTRY_KEY", "clusters")
+    monkeypatch.setenv("LUBAN_CI_MCP_CLUSTER_DEFAULT_AUTH", "oidc")
+    settings = Settings()
+    assert settings.cluster_registry_key == "clusters"
+    assert settings.cluster_default_auth == "oidc"
+
+
+def test_cluster_default_auth_rejects_an_unknown_mode() -> None:
+    with pytest.raises(ValidationError):
+        Settings(cluster_default_auth="kerberos")

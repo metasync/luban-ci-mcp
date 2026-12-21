@@ -53,7 +53,7 @@ installed, its plan renders but submission fails closed with an audited
 arguments, and returns the exact submission the apply would perform —
 `template`, `namespace`, resolved `parameters`, and the attribution/idempotency
 `labels` — computed in-process, read-only: no mutation and no workflow submission
-(the target cluster is resolved via a read-only cluster-map lookup)
+(the target cluster is resolved via a read-only cluster-registry lookup)
 (FR-S2-030/031). A mutating tool called with `dry_run: true` returns this same
 object.
 

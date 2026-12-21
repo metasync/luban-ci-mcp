@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 
+from conftest import FakePlatformFactory
 from opentelemetry import trace
 
 from luban_ci_mcp.capabilities import Runtime
@@ -52,12 +53,12 @@ def _runtime(settings, *, stream, limiter=None, platform=None) -> Runtime:
     return Runtime(
         settings=settings,
         catalog=load_catalog(settings.catalog_path, settings.schema_dir),
-        backend=ArgoOperationBackend(platform_factory=lambda: platform, settings=settings),
+        backend=ArgoOperationBackend(client_for=lambda cluster: platform, settings=settings),
         policy=AllowAllPolicy(),
         audit=AuditEmitter("stderr", stream=stream),
         tracer=trace.get_tracer("luban-ci-mcp-tests"),
         limiter=limiter,
-        platform_factory=(lambda: platform) if platform is not None else None,
+        platform_factory=FakePlatformFactory(home=platform) if platform is not None else None,
     )
 
 
@@ -113,7 +114,11 @@ async def test_an_unattributable_submission_is_refused(settings, fake_platform) 
     platform = fake_platform()
     runtime = _runtime(settings, stream=stream, platform=platform)
     anonymous = IdentityContext(
-        subject="", kind="service", tenant_grants=["demo"], environments=["snd", "prd"]
+        subject="",
+        kind="service",
+        tenant_grants=["demo"],
+        environments=["snd", "prd"],
+        clusters=["snd"],
     )
 
     result = await runtime.call("promote", anonymous, {"target": TARGET, "app_name": "api"})

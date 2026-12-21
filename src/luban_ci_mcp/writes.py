@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from .contracts import IdentityContext, Precondition, RenderPlan, Target
 from .identity import effective_target, principal_key
 from .operations import (
+    CLUSTER_LABEL,
     ENVIRONMENT_LABEL,
     PROJECT_LABEL,
     TOOL_LABEL,
@@ -311,7 +312,7 @@ def render_submission(
     """Compute the exact submission the apply path would perform (FR-S2-030).
 
     Read-only and side-effect-free: it resolves the cluster via a read-only
-    cluster-map lookup and never mutates the cluster or submits a workflow. The
+    registry lookup and never mutates the cluster or submits a workflow. The
     namespace and cluster are resolved server-side; a caller-supplied namespace is
     rejected (FR-S2-013, Art. VIII).
     """
@@ -323,7 +324,7 @@ def render_submission(
 
     parameters = spec.build(runtime, identity, target, arguments)
     cluster = _resolve_cluster(runtime, identity, arguments)
-    labels = _labels(runtime, identity, target, tool, arguments)
+    labels = _labels(runtime, identity, target, tool, arguments, cluster=cluster)
     return WorkflowSubmission(
         tool=tool,
         template=spec.template,
@@ -343,7 +344,7 @@ def _resolve_cluster(runtime: "Runtime", identity: IdentityContext, arguments: d
         requested = target.cluster if target else None
     return resolve_cluster(
         identity_clusters=identity.clusters,
-        cluster_map=runtime.platform_client().cluster_map(),
+        registry=runtime.cluster_registry(),
         requested=requested,
     )
 
@@ -354,6 +355,8 @@ def _labels(
     target: Target | None,
     tool: str,
     arguments: dict[str, Any],
+    *,
+    cluster: str | None = None,
 ) -> dict[str, str]:
     settings = runtime.settings
     # Attribution is mandatory (FR-S3.5-051, Art. IX): an agent submission is
@@ -371,6 +374,10 @@ def _labels(
     }
     if identity.on_behalf_of:
         labels[settings.attribution_on_behalf_of_label] = identity.on_behalf_of
+    # The resolved cluster is server-stamped so an Operation is reconstructible
+    # from the workflow alone (FR-S4-040); a caller value can never override it.
+    if cluster:
+        labels[CLUSTER_LABEL] = cluster
     if target and target.project:
         labels[PROJECT_LABEL] = target.project
     if target and target.environment:

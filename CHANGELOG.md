@@ -29,8 +29,50 @@ per-agent attribution, and a hardened audit trail. It adds no new governance
 path — the seams already exist in the single `Runtime.call()` pipeline (Art. I,
 Art. X).
 
+Stage S4 (Multi-cluster) — makes the `target_cluster` dimension real end to end,
+honouring the constitution's "from day one" mandate and the product-spec §9
+promise that *adding a second cluster is a registration step, not a refactor*. It
+replaces the conflated `cluster_map` and the silent first-entry fallback with a
+**fail-closed cluster registry**, **cluster-scoped resolution and
+authorization**, **cluster-aware routing**, and **per-cluster caller identity** —
+all through the **unchanged** single `Runtime.call()` pipeline (Art. I, Art. VI).
+
 ### Added
 
+- **Fail-closed cluster registry** (S4): the `luban-config` `cluster_map`
+  (env-name→URL) is reshaped to a **`cluster_registry`** mapping a logical cluster
+  name to a connection descriptor (`{ "server": …, "auth": "oidc"|"impersonate" }`,
+  or a bare URL). A cluster absent from the registry is **unavailable** — the
+  server never substitutes a default (FR-S4-010/011). A malformed registry fails
+  closed as `cluster_unreachable`.
+- **Strict cluster resolution** (S4): `resolve_cluster()` resolves the target as
+  the intersection of the principal's granted `clusters` and the registry; an
+  **empty intersection denies** (no silent "first registered" fallback) and a
+  caller-supplied cluster is honoured only when it is a granted, registered
+  cluster (FR-S4-012/013, AC-S4-003/007). Resolution is deterministic (FR-S4-041).
+- **Cluster-aware routing** (S4): a per-cluster `KubernetesPlatformFactory`
+  resolves the API client by cluster name; `ArgoOperationBackend` submits on the
+  resolved cluster's API server and routes `poll`/`result`/`cancel` back to the
+  cluster the operation was submitted to (FR-S4-020/021, AC-S4-001/006). The
+  `PlatformClient`/`OperationBackend` interfaces are unchanged — no handler learns
+  about clusters (FR-S4-022, Art. I).
+- **Per-cluster caller identity** (S4): each cluster request presents the caller —
+  forward the bearer token for an `oidc` cluster, else the server SA **impersonates**
+  the caller's subject/groups via `Impersonate-User`/`Impersonate-Group`
+  (FR-S4-030/031, Art. V). No shared broad credential; a cluster-local denial
+  surfaces as `rbac_denied` and is never retried elsewhere (FR-S4-032).
+- **Operation ↔ cluster correlation** (S4): every submission stamps the resolved
+  cluster as the `luban.io/cluster` workflow label; `Operation.target.cluster` and
+  `RenderPlan.cluster` always carry the resolved cluster — never a caller-supplied
+  value (FR-S4-040, AC-S4-007).
+- **Cluster observability & audit** (S4): spans carry `mcp.cluster`; the single
+  audit event carries the resolved `target.cluster`, so every invocation is
+  correlated to its cluster (FR-S4-050, AC-S4-008).
+- **New settings** (S4): `cluster_registry_key` (default `cluster_registry`) and
+  `cluster_default_auth` (default `impersonate`), environment-driven under
+  `LUBAN_CI_MCP_*`; no cluster value is hardcoded (FR-S4-061).
+- **S4 docs**: the [cluster registry & per-cluster auth reference](docs/reference/cluster-registry.md)
+  and the [register-a-cluster guide](docs/guides/register-cluster.md).
 - **Readiness capability** (S3): `platform_status` — a read-only, in-process
   capability (also the resource `luban://platform/status`) that reports whether
   the platform infra has been bootstrapped, resolving readiness from a
@@ -170,6 +212,12 @@ Art. X).
 
 ### Changed
 
+- **Cluster registry key** (S4): the registry is read from the new
+  `cluster_registry` key rather than the conflated `cluster_map` — a **breaking
+  config change** (spec §11 Q5). The new key lets a deployment migrate its
+  `luban-config` data without a code change; a malformed or absent entry denies
+  rather than falling back. Cluster resolution no longer falls back to the first
+  registered cluster.
 - **Default policy provider is now `local-config`** (S3.5): the allow-all stub is
   no longer the default — the server evaluates the shipped, fail-closed policy
   document unless a deployment selects `policy_provider: allow-all`. New settings

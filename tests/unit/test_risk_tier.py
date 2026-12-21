@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import json
 
+from conftest import FakePlatformFactory
 from opentelemetry import trace
 
 from luban_ci_mcp.capabilities import Runtime
@@ -78,7 +79,7 @@ def _runtime(settings, *, policy, stream, platform=None, backend=None) -> Runtim
         policy=policy,
         audit=AuditEmitter("stderr", stream=stream),
         tracer=trace.get_tracer("luban-ci-mcp-tests"),
-        platform_factory=(lambda: platform) if platform is not None else None,
+        platform_factory=FakePlatformFactory(home=platform) if platform is not None else None,
     )
 
 
@@ -114,7 +115,7 @@ async def test_destructive_tool_is_allowed_under_an_explicit_policy_allow(
         policy=_ExplicitAllow(),
         stream=io.StringIO(),
         platform=platform,
-        backend=ArgoOperationBackend(platform_factory=lambda: platform, settings=settings),
+        backend=ArgoOperationBackend(client_for=lambda cluster: platform, settings=settings),
     )
 
     result = await runtime.call("promote", _identity(), {"target": TARGET, "app_name": "api"})

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from contextvars import ContextVar
 from typing import Any
 
 import jwt
@@ -22,6 +23,32 @@ from .contracts import AgentIdentity, IdentityContext, PrincipalKind, Target
 logger = logging.getLogger(__name__)
 
 _HUMAN, _AGENT, _SERVICE = "human", "agent", "service"
+
+# The caller currently being served, and its bearer token, scoped to the
+# invocation. A per-cluster request presents *this* identity (forwarding the
+# token for an OIDC-enabled cluster, else impersonating the subject/groups), so
+# no shared broad credential is ever used to act for a caller (FR-S4-030/031,
+# Art. V). Context-scoped so concurrent calls never share state.
+_CALLER_IDENTITY: ContextVar[IdentityContext | None] = ContextVar(
+    "luban_caller_identity", default=None
+)
+_CALLER_TOKEN: ContextVar[str | None] = ContextVar("luban_caller_token", default=None)
+
+
+def set_caller_identity(identity: IdentityContext | None) -> None:
+    _CALLER_IDENTITY.set(identity)
+
+
+def current_caller_identity() -> IdentityContext | None:
+    return _CALLER_IDENTITY.get()
+
+
+def set_caller_token(token: str | None) -> None:
+    _CALLER_TOKEN.set(token)
+
+
+def caller_token() -> str | None:
+    return _CALLER_TOKEN.get()
 
 
 class AuthorizationError(Exception):
