@@ -4,7 +4,7 @@
 include Makefile.env
 export
 
-.PHONY: help sync lint fmt test build login build-image push-image \
+.PHONY: help sync lint fmt test build login build-image push-image push-quay \
         gitops-init gitops-render gitops-diff render deploy undeploy verify argocd-apply serve
 
 help: ## Show this help message
@@ -46,6 +46,20 @@ push-image: ## Build and push the container image
 	@$(MAKE) build-image
 	@$(MAKE) login
 	docker push $(IMAGE)
+
+push-quay: ## Build and push the image to Quay.io ($(QUAY_IMAGE))
+	@IMAGE=$(QUAY_IMAGE); \
+	if docker manifest inspect $$IMAGE > /dev/null 2>&1; then \
+		echo "Image $$IMAGE already exists on Quay. Skipping build & push."; \
+	else \
+		$(MAKE) build-image IMAGE=$$IMAGE || exit 1; \
+		if [ -n "$$QUAY_USERNAME" ] && [ -n "$$QUAY_PASSWORD" ]; then \
+			printf '%s' "$$QUAY_PASSWORD" | docker login -u "$$QUAY_USERNAME" --password-stdin $(QUAY_REGISTRY_SERVER); \
+		else \
+			echo "QUAY_USERNAME/QUAY_PASSWORD not set; relying on existing docker credentials"; \
+		fi; \
+		docker push $$IMAGE; \
+	fi
 
 # --- Deployment (GitOps-first: Kustomize overlays, reconciled by ArgoCD) ---
 

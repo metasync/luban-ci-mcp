@@ -66,17 +66,22 @@ manual. Each overlay sets the namespace (`<env>-luban-ci-mcp`), the HTTPRoute
 hostname, the image tag, and replicas. The CLI performs **no git operations** —
 committing/pushing the gitops repo is the operator's or CI's job.
 
-`make` targets are consistent across the suite (`build`/`build-image`/`push-image`/
+`make` targets are consistent across the suite (`build`/`build-image`/`push-image`/`push-quay`/
 `render`/`deploy`/`verify`/`argocd-apply`), driven by [Makefile.env](Makefile.env):
 
 ```sh
 make build-image PLATFORM=linux/arm64   # docker build -t $(IMAGE)
+make push-quay IMAGE_TAG=0.4.1          # build + push to quay.io/luban-ci/luban-ci-mcp
 make gitops-init                        # uv run deployer -o $(GITOPS_DIR) init
 make render ENV=snd                     # kustomize build $(OVERLAY)
 make deploy ENV=snd                     # kubectl apply the rendered overlay (bootstrap/dev)
 make verify ENV=snd                     # assert the ENV resources exist
 make argocd-apply ENV=snd               # register the ArgoCD Application
 ```
+
+Publishing to Harbor (default) or Quay (`quay.io/luban-ci/…`, shared with the
+suite) — including the registry credentials — is covered in the
+[publish-image guide](docs/guides/publish-image.md).
 
 | Env | Namespace | HTTPRoute host | ArgoCD sync |
 |---|---|---|---|
