@@ -79,8 +79,9 @@ make verify ENV=snd                     # assert the ENV resources exist
 make argocd-apply ENV=snd               # register the ArgoCD Application
 ```
 
-Publishing to Harbor (default) or Quay (`quay.io/luban-ci/…`, shared with the
-suite) — including the registry credentials — is covered in the
+The deploy tree pulls the image from **Quay** (`quay.io/luban-ci/luban-ci-mcp`);
+Harbor remains available as an internal alternative. Both push flows — including
+the registry credentials — are covered in the
 [publish-image guide](docs/guides/publish-image.md).
 
 | Env | Namespace | HTTPRoute host | ArgoCD sync |

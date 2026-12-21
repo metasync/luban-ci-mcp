@@ -138,7 +138,7 @@ key is an error.
 
 | Key | Type | Required | Default | Description |
 |---|---|---|---|---|
-| `registry` | string | **yes** | — | Registry host, e.g. `harbor.luban.metasync.cc`. |
+| `registry` | string | **yes** | — | Registry host, e.g. `quay.io`. |
 | `namespace` | string | **yes** | — | Registry namespace/project, e.g. `luban-ci`. |
 | `name` | string | **yes** | — | Image name, e.g. `luban-ci-mcp`. |
 | `tag` | string | no | `0.1.0` | Base/default image tag. Each environment can override it. |

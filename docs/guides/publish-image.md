@@ -12,13 +12,14 @@ overridden per invocation.
 
 | Registry | Coordinates | Target | Credentials |
 |---|---|---|---|
-| **Harbor** (in-suite default) | `harbor.luban.metasync.cc/luban-ci/luban-ci-mcp:<tag>` | `make push-image` | `REGISTRY_USERNAME` / `REGISTRY_PASSWORD`, else existing docker creds |
-| **Quay** (public, shared with `luban-ci`) | `quay.io/luban-ci/luban-ci-mcp:<tag>` | `make push-quay` | `QUAY_USERNAME` / `QUAY_PASSWORD` (robot), else existing docker creds |
+| **Quay** (default — referenced by the deploy tree) | `quay.io/luban-ci/luban-ci-mcp:<tag>` | `make push-quay` | `QUAY_USERNAME` / `QUAY_PASSWORD` (robot), else existing docker creds |
+| **Harbor** (internal alternative) | `harbor.luban.metasync.cc/luban-ci/luban-ci-mcp:<tag>` | `make push-image` | `REGISTRY_USERNAME` / `REGISTRY_PASSWORD`, else existing docker creds |
 
-Use **Harbor** for the internal suite (this is the default the GitOps overlays
-reference). Use **Quay** when you want the image published under the public
-`luban-ci` organization, matching how the rest of the suite
-(`gitops-utils`, `luban-provisioner`, `builder`, …) is published.
+The **deploy tree (`deploy.yaml`) references Quay** — `quay.io/luban-ci/luban-ci-mcp`
+is public, so the cluster needs no `imagePullSecret` or in-cluster registry DNS.
+Publish the tag the tree references before deploying. Harbor remains available as
+an internal alternative (the suite's workloads such as `dagster-gateway` live
+there); publish to it with `make push-image`.
 
 ## Configuration
 
@@ -38,14 +39,7 @@ reference). Use **Quay** when you want the image published under the public
 `push-image` and `push-quay` both build for `$(PLATFORM)` (`linux/amd64` by
 default — the suite default).
 
-## Publish to Harbor (internal)
-
-```sh
-make push-image IMAGE_TAG=0.4.1
-# build-image → login (REGISTRY_USERNAME/PASSWORD if set) → docker push
-```
-
-## Publish to Quay (public)
+## Publish to Quay (default, public)
 
 `push-quay` is idempotent: if the tag already exists on Quay it skips the build
 and push, so re-running is safe.
@@ -59,6 +53,13 @@ make push-quay IMAGE_TAG=0.4.1
 If `QUAY_USERNAME`/`QUAY_PASSWORD` are not set, the target falls back to the
 existing docker credentials; if none are usable the push fails with
 `unauthorized`.
+
+## Publish to Harbor (internal alternative)
+
+```sh
+make push-image IMAGE_TAG=0.4.1
+# build-image → login (REGISTRY_USERNAME/PASSWORD if set) → docker push
+```
 
 ### Credentials
 

@@ -78,7 +78,7 @@ def test_repo_deploy_yaml_loads() -> None:
     assert config.app == "luban-ci-mcp"
     assert set(config.environments) == {"snd", "prd"}
     assert config.gitops.revision == {"snd": "develop", "prd": "main"}
-    assert config.image.repository == "harbor.luban.metasync.cc/luban-ci/luban-ci-mcp"
+    assert config.image.repository == "quay.io/luban-ci/luban-ci-mcp"
 
 
 def test_representative_config_loads(tmp_path: Path) -> None:

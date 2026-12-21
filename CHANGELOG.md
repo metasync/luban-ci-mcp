@@ -37,6 +37,14 @@ replaces the conflated `cluster_map` and the silent first-entry fallback with a
 authorization**, **cluster-aware routing**, and **per-cluster caller identity** —
 all through the **unchanged** single `Runtime.call()` pipeline (Art. I, Art. VI).
 
+### Changed
+
+- **Image registry → Quay** (0.4.1): the GitOps deploy tree now pulls the image
+  from the public `quay.io/luban-ci/luban-ci-mcp` (declared in `deploy.yaml`)
+  instead of Harbor, so the cluster needs no `imagePullSecret` or in-cluster
+  registry DNS. Publish a tag with `make push-quay IMAGE_TAG=<tag>`. This
+  supersedes the S1.5 "Harbor" registry decision.
+
 ### Added
 
 - **Fail-closed cluster registry** (S4): the `luban-config` `cluster_map`
