@@ -93,7 +93,7 @@ This stage adds **no product capability** — it changes *how the product is del
 
 - The `orbstack` context with the S0/S1 resources and CRDs present.
 - `kustomize` (v5.5.0) and `kubectl` available locally.
-- Harbor (`harbor.luban.metasync.cc`) for image naming; the local image store (orbstack) for verification. **Superseded (0.4.1):** the deployed image now comes from Quay (`quay.io/luban-ci/luban-ci-mcp`) — see [§8](#8-resolved-decisions).
+- Harbor (`harbor.luban.metasync.cc`) for image naming; the local image store (orbstack) for verification. **Superseded (0.1.0):** the deployed image now comes from Quay (`quay.io/luban-ci/luban-ci-mcp`) — see [§8](#8-resolved-decisions).
 - The platform ArgoCD reconciles these `Application`s once the repo is registered. **Live ArgoCD sync is not part of local verification** — the overlay was applied directly via `make deploy`.
 
 ## 8. Resolved decisions
@@ -101,4 +101,4 @@ This stage adds **no product capability** — it changes *how the product is del
 1. **Env-scoped self-naming.** Adopt the suite's `<env>-<project>` convention: namespace / Application / project = `<env>-luban-ci-mcp` (chosen over a fixed `luban-ci-mcp` namespace to match `luban-ci` and its siblings).
 2. **In-repo deploy tree.** Manifests live in this repo under `deploy/` (base + overlays + ArgoCD `Application`s), with `spec.source.path = deploy/overlays/<env>`, rather than in a separate `<app>-gitops` repository.
 3. **Superseded (S1.6).** Decisions 1–2 above are revised by [S1.6](../s1.6-deploy-cli/spec.md): `deploy/` becomes a **generated** artifact rendered by the `deployer` CLI from a committed `deploy.yaml` and written into a separate app-gitops working directory (`-o/--output`) that is committed to its own gitops repo — which is what ArgoCD then reconciles. S1.5 remains the historical record of the first GitOps model; the Kustomize skeleton it introduced is carried forward as the S1.6 template.
-4. **Image registry → Quay (0.4.1).** Supersedes the Harbor choice in §2/§7: the deployed image now comes from the public `quay.io/luban-ci/luban-ci-mcp` (declared in `deploy.yaml`), so the cluster needs no `imagePullSecret` or in-cluster registry DNS. Published with `make push-quay`; Harbor remains available as an internal alternative.
+4. **Image registry → Quay (0.1.0).** Supersedes the Harbor choice in §2/§7: the deployed image now comes from the public `quay.io/luban-ci/luban-ci-mcp` (declared in `deploy.yaml`), so the cluster needs no `imagePullSecret` or in-cluster registry DNS. Published with `make push-quay`; Harbor remains available as an internal alternative.

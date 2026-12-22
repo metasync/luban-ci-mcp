@@ -59,7 +59,7 @@ The sub-package MUST NOT import `luban_ci_mcp` (enforced by a test), so the depl
 ```yaml
 apiVersion: luban/v1
 app: luban-ci-mcp
-image: {registry: quay.io, namespace: luban-ci, name: luban-ci-mcp, tag: "0.4.1"}
+image: {registry: quay.io, namespace: luban-ci, name: luban-ci-mcp, tag: "0.1.0"}
 gitops:
   repo: https://github.com/metasync/luban-ci-mcp-gitops.git
   path: deploy

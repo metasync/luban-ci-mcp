@@ -17,7 +17,7 @@ The design is deliberately **backend-agnostic to the server**: nothing in `src/`
 |---|---|---|
 | Manifest templating | Kustomize (v5.5.0) | The suite convention; no Helm for app deployments. |
 | GitOps controller | ArgoCD | The suite's reconciler; `Application` per env. |
-| Image registry | Harbor (`harbor.luban.metasync.cc/luban-ci`) | Matches `luban-ci` / `dagster-gateway`. **Superseded (0.4.1):** moved to Quay (`quay.io/luban-ci`) for public pulls. |
+| Image registry | Harbor (`harbor.luban.metasync.cc/luban-ci`) | Matches `luban-ci` / `dagster-gateway`. **Superseded (0.1.0):** moved to Quay (`quay.io/luban-ci`) for public pulls. |
 | Build/deploy driver | `Makefile` + `Makefile.env` | The suite's `include Makefile.env` + `export` pattern. |
 | Exposure | Gateway API `HTTPRoute` (`gateway.networking.k8s.io/v1`) | The cluster's ingress model (Envoy Gateway via `luban-gateway`); no `Ingress`. |
 | Local cluster | orbstack (local k8s) | The user-mandated local verification target. |

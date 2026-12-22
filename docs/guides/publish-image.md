@@ -47,7 +47,7 @@ and push, so re-running is safe.
 ```sh
 QUAY_USERNAME=luban-ci+luban \
 QUAY_PASSWORD=<robot-token> \
-make push-quay IMAGE_TAG=0.4.1
+make push-quay IMAGE_TAG=0.1.0
 ```
 
 If `QUAY_USERNAME`/`QUAY_PASSWORD` are not set, the target falls back to the
@@ -57,7 +57,7 @@ existing docker credentials; if none are usable the push fails with
 ## Publish to Harbor (internal alternative)
 
 ```sh
-make push-image IMAGE_TAG=0.4.1
+make push-image IMAGE_TAG=0.1.0
 # build-image → login (REGISTRY_USERNAME/PASSWORD if set) → docker push
 ```
 
@@ -83,8 +83,8 @@ authorized`. If you hit that, in the Quay UI open the repo's **Settings** and:
 ## Verify
 
 ```sh
-docker manifest inspect quay.io/luban-ci/luban-ci-mcp:0.4.1
-docker manifest inspect harbor.luban.metasync.cc/luban-ci/luban-ci-mcp:0.4.1
+docker manifest inspect quay.io/luban-ci/luban-ci-mcp:0.1.0
+docker manifest inspect harbor.luban.metasync.cc/luban-ci/luban-ci-mcp:0.1.0
 ```
 
 ## Related
