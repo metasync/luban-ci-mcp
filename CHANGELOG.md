@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## \[Unreleased]
 
+## \[0.2.0] - 2026-12-22
+
 Stage S1 (Read-only) — a governed read/observation surface over a live Luban CI
 cluster. S1 exposes no mutating capability (Art. III, Art. V).
 

@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-22
+
+### Added
+
+- Initial `deployer` CLI (`init`, `render`, `diff`) that generates the
+  luban-ci-mcp GitOps deploy tree — `base/`, `overlays/<env>/`, and the ArgoCD
+  `Application`s — from a committed `deploy.yaml` into the app-gitops working
+  directory (`-o/--output`). Shipped as a self-contained sub-package with no
+  dependency on the server runtime (S1.6, FR-S1.6-010/012).
+
 ### Fixed
 
 - **Shared `ClusterRole`, environment-scoped binding.** The read-only
@@ -21,13 +31,3 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Application` now ignores the API-server-defaulted `HTTPRoute` reference fields
   (`parentRefs[].group/kind`, `rules[].backendRefs[].group/kind/weight`) so a live
   route is not reported as permanent drift.
-
-## [0.1.0]
-
-### Added
-
-- Initial `deployer` CLI (`init`, `render`, `diff`) that generates the
-  luban-ci-mcp GitOps deploy tree — `base/`, `overlays/<env>/`, and the ArgoCD
-  `Application`s — from a committed `deploy.yaml` into the app-gitops working
-  directory (`-o/--output`). Shipped as a self-contained sub-package with no
-  dependency on the server runtime (S1.6, FR-S1.6-010/012).

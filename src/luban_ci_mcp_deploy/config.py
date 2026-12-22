@@ -25,7 +25,7 @@ class Image(BaseModel):
     registry: str
     namespace: str
     name: str
-    tag: str = "0.1.0"
+    tag: str = "0.2.0"
 
     @property
     def repository(self) -> str:

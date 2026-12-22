@@ -28,7 +28,7 @@ there); publish to it with `make push-image`.
 | `REGISTRY_SERVER` | `harbor.luban.metasync.cc` | Harbor registry host. |
 | `REGISTRY_NAMESPACE` | `luban-ci` | Harbor org/repo namespace. |
 | `IMAGE_NAME` | `luban-ci-mcp` | Image repository name. |
-| `VERSION` | `0.1.0` | Base version. |
+| `VERSION` | `0.2.0` | Base version. |
 | `IMAGE_TAG` | `$(VERSION)` | Tag applied to the built image. |
 | `IMAGE` | `$(REGISTRY_SERVER)/$(REGISTRY_NAMESPACE)/$(IMAGE_NAME):$(IMAGE_TAG)` | Harbor image reference. |
 | `PLATFORM` | `linux/amd64` | Build platform (override for local `linux/arm64`). |
@@ -47,7 +47,7 @@ and push, so re-running is safe.
 ```sh
 QUAY_USERNAME=luban-ci+luban \
 QUAY_PASSWORD=<robot-token> \
-make push-quay IMAGE_TAG=0.1.0
+make push-quay IMAGE_TAG=0.2.0
 ```
 
 If `QUAY_USERNAME`/`QUAY_PASSWORD` are not set, the target falls back to the
@@ -57,7 +57,7 @@ existing docker credentials; if none are usable the push fails with
 ## Publish to Harbor (internal alternative)
 
 ```sh
-make push-image IMAGE_TAG=0.1.0
+make push-image IMAGE_TAG=0.2.0
 # build-image → login (REGISTRY_USERNAME/PASSWORD if set) → docker push
 ```
 
@@ -83,8 +83,8 @@ authorized`. If you hit that, in the Quay UI open the repo's **Settings** and:
 ## Verify
 
 ```sh
-docker manifest inspect quay.io/luban-ci/luban-ci-mcp:0.1.0
-docker manifest inspect harbor.luban.metasync.cc/luban-ci/luban-ci-mcp:0.1.0
+docker manifest inspect quay.io/luban-ci/luban-ci-mcp:0.2.0
+docker manifest inspect harbor.luban.metasync.cc/luban-ci/luban-ci-mcp:0.2.0
 ```
 
 ## Related

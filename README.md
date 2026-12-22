@@ -71,7 +71,7 @@ committing/pushing the gitops repo is the operator's or CI's job.
 
 ```sh
 make build-image PLATFORM=linux/arm64   # docker build -t $(IMAGE)
-make push-quay IMAGE_TAG=0.1.0          # build + push to quay.io/luban-ci/luban-ci-mcp
+make push-quay IMAGE_TAG=0.2.0          # build + push to quay.io/luban-ci/luban-ci-mcp
 make gitops-init                        # uv run deployer -o $(GITOPS_DIR) init
 make render ENV=snd                     # kustomize build $(OVERLAY)
 make deploy ENV=snd                     # kubectl apply the rendered overlay (bootstrap/dev)

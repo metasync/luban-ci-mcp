@@ -59,7 +59,7 @@ The sub-package MUST NOT import `luban_ci_mcp` (enforced by a test), so the depl
 ```yaml
 apiVersion: luban/v1
 app: luban-ci-mcp
-image: {registry: quay.io, namespace: luban-ci, name: luban-ci-mcp, tag: "0.1.0"}
+image: {registry: quay.io, namespace: luban-ci, name: luban-ci-mcp, tag: "0.2.0"}
 gitops:
   repo: https://github.com/metasync/luban-ci-mcp-gitops.git
   path: deploy
@@ -72,14 +72,14 @@ environments:
   snd:
     namespace: snd-luban-ci-mcp
     host: snd-luban-ci-mcp.apps.k8s.orb.local
-    tag: 0.1.0
+    tag: 0.2.0
     replicas: 1
     app_config: {LUBAN_CI_MCP_OTEL_SERVICE_NAME: luban-ci-mcp-snd}
     sync: {automated: true, prune: true, selfHeal: true}
   prd:
     namespace: prd-luban-ci-mcp
     host: luban-ci-mcp.apps.metasync.cc
-    tag: 0.1.0
+    tag: 0.2.0
     replicas: 2
     app_config: {LUBAN_CI_MCP_OTEL_SERVICE_NAME: luban-ci-mcp-prd}
     sync: {automated: false}
