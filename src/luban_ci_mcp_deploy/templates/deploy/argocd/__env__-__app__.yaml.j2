@@ -15,6 +15,19 @@ spec:
   destination:
     server: "https://kubernetes.default.svc"
     namespace: {{ env.namespace }}
+  # The API server defaults the Gateway API reference fields on HTTPRoute
+  # (parentRefs[].group/kind, rules[].backendRefs[].group/kind/weight). Ignore
+  # them, so ArgoCD's client-side diff does not flag a live resource as drift
+  # and leave the Application permanently OutOfSync.
+  ignoreDifferences:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      jqPathExpressions:
+        - .spec.parentRefs[].group
+        - .spec.parentRefs[].kind
+        - .spec.rules[].backendRefs[].group
+        - .spec.rules[].backendRefs[].kind
+        - .spec.rules[].backendRefs[].weight
   # Sandbox auto-syncs (prune + selfHeal) when configured; production is a
   # manual, reviewed sync.
   syncPolicy:
