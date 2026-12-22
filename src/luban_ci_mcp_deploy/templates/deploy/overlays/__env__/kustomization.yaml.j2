@@ -23,10 +23,16 @@ patches:
       - op: replace
         path: /subjects/0/namespace
         value: "{{ env.namespace }}"
+  # The ClusterRole ({{ app }}-read) is shared across environments; only the
+  # binding is environment-scoped, so each Application owns a distinct
+  # cluster-scoped object and the two envs cannot fight over one binding.
   - target:
       kind: ClusterRoleBinding
       name: {{ app }}-read
     patch: |-
+      - op: replace
+        path: /metadata/name
+        value: {{ app }}-read-{{ env_name }}
       - op: replace
         path: /subjects/0/namespace
         value: "{{ env.namespace }}"
