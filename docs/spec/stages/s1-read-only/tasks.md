@@ -3,7 +3,7 @@
 - **Stage:** S1
 - **Spec:** [S1 spec](spec.md)
 - **Plan:** [S1 plan](plan.md)
-- **Status:** Implemented
+- **Status:** Verified
 
 Every task references the requirement(s) it satisfies. A task is done only when its "Done when" condition holds.
 

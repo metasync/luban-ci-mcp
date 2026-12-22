@@ -2,7 +2,7 @@
 
 - **Version:** 0.1.0
 - **Stage:** S1
-- **Status:** Implemented
+- **Status:** Verified
 - **Constitution:** [../constitution.md](../../constitution.md)
 - **Product spec:** [../product-spec.md](../../product-spec.md)
 - **Predecessor:** [S0 spec](../s0-foundations/spec.md) — Verified

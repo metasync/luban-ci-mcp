@@ -3,7 +3,7 @@
 - **Version:** 0.1.0
 - **Stage:** S4
 - **Spec:** [spec.md](spec.md)
-- **Status:** In progress
+- **Status:** Verified
 
 ## 1. Approach
 

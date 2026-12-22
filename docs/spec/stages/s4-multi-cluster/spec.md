@@ -2,7 +2,7 @@
 
 - **Version:** 0.1.0
 - **Stage:** S4
-- **Status:** In progress
+- **Status:** Verified
 - **Constitution:** [../constitution.md](../../constitution.md)
 - **Product spec:** [../product-spec.md](../../product-spec.md)
 - **Predecessor:** [S3.5 spec](../s3.5-governed-prod/spec.md) — Verified
