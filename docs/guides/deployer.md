@@ -95,7 +95,7 @@ deploy/
 ├── base/
 │   ├── kustomization.yaml      # namespace-agnostic base; applies app.kubernetes.io labels
 │   ├── serviceaccount.yaml     # <app>-sa
-│   ├── rbac.yaml               # Role/RoleBinding + ClusterRole/ClusterRoleBinding <app>-read
+│   ├── rbac.yaml               # Role/RoleBinding + ClusterRole <app>-read + ClusterRoleBinding (per-env: see below)
 │   ├── configmap.yaml          # <app>-config (from base app_config)
 │   ├── deployment.yaml         # <app>-server (probes on /readyz + /healthz)
 │   ├── service.yaml            # <app>-server :8000
@@ -113,8 +113,12 @@ deploy/
 
 Per env, the overlay sets the **namespace**, the **image tag**, the **replica
 count**, and the **HTTPRoute hostname**, and merges the env `app_config` over the
-base ConfigMap. `kustomize build deploy/overlays/<env>` produces the final
-manifests (this is what `make deploy` applies).
+base ConfigMap. It also **renames the read-only `ClusterRoleBinding` to
+`<app>-read-<env>`** — the shared `ClusterRole` (`<app>-read`) is used by every
+environment, but each environment owns its own cluster-scoped binding so the
+environments never reconcile over a single object. `kustomize build
+deploy/overlays/<env>` produces the final manifests (this is what `make deploy`
+applies).
 
 ## `deploy.yaml` reference
 

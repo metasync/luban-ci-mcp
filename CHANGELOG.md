@@ -39,6 +39,10 @@ all through the **unchanged** single `Runtime.call()` pipeline (Art. I, Art. VI)
 
 ### Changed
 
+- **Single-sourced server version**: the distribution version is now read from
+  `luban_ci_mcp.__version__` via `pyproject.toml` `[tool.hatch.version]` — there is
+  no second literal to drift. The `deployer` CLI keeps its own, independent
+  version (FR-S1.6-011).
 - **Image registry → Quay** (0.4.1): the GitOps deploy tree now pulls the image
   from the public `quay.io/luban-ci/luban-ci-mcp` (declared in `deploy.yaml`)
   instead of Harbor, so the cluster needs no `imagePullSecret` or in-cluster

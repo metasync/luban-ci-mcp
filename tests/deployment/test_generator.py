@@ -266,6 +266,20 @@ def test_argocd_application_targets_the_gitops_repo_per_env() -> None:
     assert "automated" not in prd["spec"]["syncPolicy"]  # production stays manual
 
 
+def test_argocd_application_ignores_defaulted_gateway_fields() -> None:
+    """The API server defaults Gateway API reference fields; the Application must
+    ignore them or ArgoCD reports a live HTTPRoute as permanent drift."""
+    config = load_config(str(CONFIG_PATH))
+    files = {file.path: file.content for file in render(config)}
+    spec = yaml.safe_load(files["argocd/snd-luban-ci-mcp.yaml"])["spec"]
+
+    (entry,) = spec["ignoreDifferences"]
+    assert entry["group"] == "gateway.networking.k8s.io"
+    assert entry["kind"] == "HTTPRoute"
+    assert ".spec.parentRefs[].group" in entry["jqPathExpressions"]
+    assert ".spec.rules[].backendRefs[].weight" in entry["jqPathExpressions"]
+
+
 # --- Sub-package isolation & no-git guarantee --------------------------------
 
 

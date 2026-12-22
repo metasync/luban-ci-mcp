@@ -107,3 +107,32 @@ def test_bindings_target_the_dedicated_service_account(deploy_base_dir: Path) ->
             subject["kind"] == "ServiceAccount" and subject["name"] == "luban-ci-mcp-sa"
             for subject in document["subjects"]
         ), f"binding does not target luban-ci-mcp-sa: {document['metadata']['name']}"
+
+
+def test_read_clusterrole_is_shared_across_environments(deploy_base_dir: Path) -> None:
+    """The ClusterRole is env-agnostic (one shared object), so its name is not
+    environment-scoped."""
+    cluster_role = next(
+        document for document in _documents(deploy_base_dir) if document["kind"] == "ClusterRole"
+    )
+    assert cluster_role["metadata"]["name"] == "luban-ci-mcp-read"
+
+
+def test_overlay_env_scopes_the_read_clusterrolebinding(rendered_deploy: Path) -> None:
+    """Regression: the ClusterRoleBinding is a single cluster-scoped object, so
+    each overlay renames it to `<app>-read-<env>` — otherwise `snd` and `prd`
+    render the same binding with conflicting subjects and ArgoCD flaps it."""
+    for env, namespace in (("snd", "snd-luban-ci-mcp"), ("prd", "prd-luban-ci-mcp")):
+        overlay = yaml.safe_load(
+            (rendered_deploy / "overlays" / env / "kustomization.yaml").read_text(encoding="utf-8")
+        )
+        patch = next(
+            entry["patch"]
+            for entry in overlay["patches"]
+            if entry.get("target", {}).get("kind") == "ClusterRoleBinding"
+        )
+        operations = yaml.safe_load(patch)
+        name_op = next(op for op in operations if op["path"] == "/metadata/name")
+        assert name_op["value"] == f"luban-ci-mcp-read-{env}"
+        namespace_op = next(op for op in operations if op["path"] == "/subjects/0/namespace")
+        assert namespace_op["value"] == namespace

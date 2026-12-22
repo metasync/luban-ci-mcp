@@ -10,6 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Shared `ClusterRole`, environment-scoped binding.** The read-only
+  `ClusterRole` (`<app>-read`) is shared across environments, but its
+  `ClusterRoleBinding` is a single cluster-scoped object. Each overlay now
+  renames the binding to `<app>-read-<env>` so `snd` and `prd` no longer render
+  the same object with conflicting subjects (which made ArgoCD flap it).
+- **`ignoreDifferences` for Gateway API `HTTPRoute`.** The generated ArgoCD
+  `Application` now ignores the API-server-defaulted `HTTPRoute` reference fields
+  (`parentRefs[].group/kind`, `rules[].backendRefs[].group/kind/weight`) so a live
+  route is not reported as permanent drift.
+
 ## [0.1.0]
 
 ### Added
