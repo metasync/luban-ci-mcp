@@ -95,7 +95,7 @@ deploy/
 ├── base/
 │   ├── kustomization.yaml      # namespace-agnostic base; applies app.kubernetes.io labels
 │   ├── serviceaccount.yaml     # <app>-sa
-│   ├── rbac.yaml               # Role/RoleBinding + ClusterRole <app>-read + ClusterRoleBinding (per-env: see below)
+│   ├── rbac.yaml               # Role/RoleBinding + ClusterRole <app>-read + ClusterRoleBinding (both renamed per env: see below)
 │   ├── configmap.yaml          # <app>-config (from base app_config)
 │   ├── deployment.yaml         # <app>-server (probes on /readyz + /healthz)
 │   ├── service.yaml            # <app>-server :8000
@@ -113,12 +113,14 @@ deploy/
 
 Per env, the overlay sets the **namespace**, the **image tag**, the **replica
 count**, and the **HTTPRoute hostname**, and merges the env `app_config` over the
-base ConfigMap. It also **renames the read-only `ClusterRoleBinding` to
-`<app>-read-<env>`** — the shared `ClusterRole` (`<app>-read`) is used by every
-environment, but each environment owns its own cluster-scoped binding so the
-environments never reconcile over a single object. `kustomize build
-deploy/overlays/<env>` produces the final manifests (this is what `make deploy`
-applies).
+base ConfigMap. It also **renames the cluster-scoped read RBAC to
+`<app>-read-<env>`** — both the `ClusterRole` and its `ClusterRoleBinding`, with
+the binding's `roleRef` repointed at the renamed role. The name in `base/` is
+deliberately shared (`<app>-read`); env-scoping it per overlay means each
+environment owns its own cluster-scoped objects, so two Applications never
+reconcile over a single object and ArgoCD reports no `SharedResourceWarning`.
+`kustomize build deploy/overlays/<env>` produces the final manifests (this is
+what `make deploy` applies).
 
 ## `deploy.yaml` reference
 

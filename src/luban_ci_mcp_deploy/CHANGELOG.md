@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Environment-scoped read `ClusterRole`.** Each overlay now renames the
+  read-only `ClusterRole` to `<app>-read-<env>` as well as its binding (and
+  repoints the binding's `roleRef` at the renamed role). Both are cluster-scoped,
+  so this gives `snd` and `prd` distinct objects and removes the ArgoCD
+  `SharedResourceWarning` reported when one `ClusterRole` is rendered by two
+  `Application`s.
+
 ## [0.1.0] - 2026-12-22
 
 ### Added

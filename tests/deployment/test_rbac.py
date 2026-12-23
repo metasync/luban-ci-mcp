@@ -109,30 +109,28 @@ def test_bindings_target_the_dedicated_service_account(deploy_base_dir: Path) ->
         ), f"binding does not target luban-ci-mcp-sa: {document['metadata']['name']}"
 
 
-def test_read_clusterrole_is_shared_across_environments(deploy_base_dir: Path) -> None:
-    """The ClusterRole is env-agnostic (one shared object), so its name is not
-    environment-scoped."""
-    cluster_role = next(
-        document for document in _documents(deploy_base_dir) if document["kind"] == "ClusterRole"
-    )
-    assert cluster_role["metadata"]["name"] == "luban-ci-mcp-read"
-
-
-def test_overlay_env_scopes_the_read_clusterrolebinding(rendered_deploy: Path) -> None:
-    """Regression: the ClusterRoleBinding is a single cluster-scoped object, so
-    each overlay renames it to `<app>-read-<env>` — otherwise `snd` and `prd`
-    render the same binding with conflicting subjects and ArgoCD flaps it."""
+def test_overlay_env_scopes_cluster_scoped_rbac(rendered_deploy: Path) -> None:
+    """Regression: the read ClusterRole and its binding are single cluster-scoped
+    objects, so each overlay renames them to `<app>-read-<env>`, rewrites the
+    binding's subject namespace, and repoints its `roleRef` at the renamed
+    ClusterRole — otherwise `snd` and `prd` render the same cluster-scoped
+    objects and ArgoCD reports a SharedResourceWarning."""
     for env, namespace in (("snd", "snd-luban-ci-mcp"), ("prd", "prd-luban-ci-mcp")):
         overlay = yaml.safe_load(
             (rendered_deploy / "overlays" / env / "kustomization.yaml").read_text(encoding="utf-8")
         )
-        patch = next(
-            entry["patch"]
-            for entry in overlay["patches"]
-            if entry.get("target", {}).get("kind") == "ClusterRoleBinding"
-        )
-        operations = yaml.safe_load(patch)
-        name_op = next(op for op in operations if op["path"] == "/metadata/name")
-        assert name_op["value"] == f"luban-ci-mcp-read-{env}"
-        namespace_op = next(op for op in operations if op["path"] == "/subjects/0/namespace")
-        assert namespace_op["value"] == namespace
+
+        def patch_ops(kind: str) -> dict[str, object]:
+            patch = next(
+                entry["patch"]
+                for entry in overlay["patches"]
+                if entry.get("target", {}).get("kind") == kind
+            )
+            return {op["path"]: op["value"] for op in yaml.safe_load(patch)}
+
+        expected_name = f"luban-ci-mcp-read-{env}"
+        assert patch_ops("ClusterRole")["/metadata/name"] == expected_name
+        binding = patch_ops("ClusterRoleBinding")
+        assert binding["/metadata/name"] == expected_name
+        assert binding["/subjects/0/namespace"] == namespace
+        assert binding["/roleRef/name"] == expected_name

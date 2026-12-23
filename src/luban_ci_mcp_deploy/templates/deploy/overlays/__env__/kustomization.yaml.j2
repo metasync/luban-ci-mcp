@@ -23,9 +23,17 @@ patches:
       - op: replace
         path: /subjects/0/namespace
         value: "{{ env.namespace }}"
-  # The ClusterRole ({{ app }}-read) is shared across environments; only the
-  # binding is environment-scoped, so each Application owns a distinct
-  # cluster-scoped object and the two envs cannot fight over one binding.
+  # Cluster-scoped RBAC is environment-scoped: each overlay renames both the
+  # shared ClusterRole and its binding to <app>-read-<env>, so snd and prd each
+  # own distinct cluster-scoped objects. When one ClusterRole is rendered by two
+  # Applications, ArgoCD reports a SharedResourceWarning; env-scoping removes it.
+  - target:
+      kind: ClusterRole
+      name: {{ app }}-read
+    patch: |-
+      - op: replace
+        path: /metadata/name
+        value: {{ app }}-read-{{ env_name }}
   - target:
       kind: ClusterRoleBinding
       name: {{ app }}-read
@@ -36,6 +44,9 @@ patches:
       - op: replace
         path: /subjects/0/namespace
         value: "{{ env.namespace }}"
+      - op: replace
+        path: /roleRef/name
+        value: {{ app }}-read-{{ env_name }}
 
 # Kustomize rewrites the image tag here so CI/CD can promote by editing a single
 # overlay (kustomize edit set image ...).

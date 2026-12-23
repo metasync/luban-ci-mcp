@@ -87,7 +87,7 @@ verify: ## Assert the ENV overlay is present in the cluster
 	@kubectl -n $(NAMESPACE) get sa luban-ci-mcp-sa >/dev/null
 	@kubectl -n $(NAMESPACE) get configmap luban-ci-mcp-config >/dev/null
 	@kubectl -n $(NAMESPACE) get httproute luban-ci-mcp >/dev/null
-	@kubectl get clusterrole luban-ci-mcp-read >/dev/null
+	@kubectl get clusterrole $(APP_NAME)-read-$(ENV) >/dev/null
 	@echo "OK: luban-ci-mcp present in $(NAMESPACE)"
 
 argocd-apply: ## Register the ArgoCD Application for ENV (downloads the GitOps model)

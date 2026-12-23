@@ -9,6 +9,12 @@
 # mutating verb on any resource beyond that one submit verb (Art. V, AC-S2-005).
 # The submitted workflow executes under Luban CI's own `luban-ci-sa`, which the
 # server never assumes or holds credentials for (FR-S2-021, AC-S2-011).
+#
+# The ClusterRole/ClusterRoleBinding below are named `{{ app }}-read` in the base
+# but each overlay renames them to `{{ app }}-read-<env>` (see
+# overlays/<env>/kustomization.yaml): they are cluster-scoped, so env-scoping
+# keeps `snd` and `prd` on distinct objects and avoids an ArgoCD
+# SharedResourceWarning for a single ClusterRole owned by two Applications.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
