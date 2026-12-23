@@ -135,6 +135,11 @@ All cross-boundary payloads are versioned JSON Schemas under [`shared/contracts/
 
 Tool schemas have a single source of truth and are tied to the `luban-provisioner` / workflow-template versions they depend on.
 
+The **product version** is independent of the document/schema versions above
+(the `- **Version:**` header on each spec is that document's own revision). The
+released product version is tracked in the root [`CHANGELOG.md`](../../CHANGELOG.md);
+the current release is **0.2.0** (image `quay.io/luban-ci/luban-ci-mcp:0.2.0`).
+
 ## 12. Observability & audit
 
 - Every invocation emits an **audit event** (principal, tool, target, decision, operation id, result) — see `audit-event.schema.json`.
