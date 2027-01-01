@@ -103,6 +103,27 @@ async def test_human_token_resolves_human_context(settings: Settings) -> None:
     assert context.agent is None
 
 
+async def test_roles_fall_back_to_the_broker_roles_claim(settings: Settings) -> None:
+    """The AIOps identity-broker emits `roles`; accept it when `luban_roles` is absent."""
+    pem, jwks, kid = _keypair()
+    token = _sign(pem, _claims(sub="user-1", roles=["platform-admin"]), kid)
+
+    context = build_identity_context(await _verifier(jwks).verify_token(token), settings)
+
+    assert context.roles == ["platform-admin"]
+
+
+async def test_luban_roles_takes_precedence_over_the_role_claim(settings: Settings) -> None:
+    pem, jwks, kid = _keypair()
+    token = _sign(
+        pem, _claims(sub="user-1", luban_roles=["developer"], roles=["platform-admin"]), kid
+    )
+
+    context = build_identity_context(await _verifier(jwks).verify_token(token), settings)
+
+    assert context.roles == ["developer"]
+
+
 async def test_agent_token_resolves_distinct_principal(settings: Settings) -> None:
     pem, jwks, kid = _keypair()
     token = _sign(
@@ -143,6 +164,54 @@ async def test_on_behalf_of_is_preserved(settings: Settings) -> None:
 
     context = build_identity_context(await _verifier(jwks).verify_token(token), settings)
     assert context.on_behalf_of == "user-1"
+
+
+async def test_delegated_broker_token_resolves_a_distinct_agent_and_on_behalf_of(
+    settings: Settings,
+) -> None:
+    """FR-S5-040/041: the AIOps identity-broker's delegated token (RFC 8693 ``act``)
+    resolves to a distinct agent principal with the human on ``on_behalf_of``.
+
+    The delegated token carries the human's ``groups``/``roles`` and the human as
+    ``sub``, so without reading ``act`` it would mis-resolve as a human — losing
+    the agent and the on-behalf-of.
+    """
+    pem, jwks, kid = _keypair()
+    token = _sign(
+        pem,
+        _claims(
+            sub="user-1",
+            username="ada",
+            groups=["luban-dev"],
+            roles=["operator"],
+            act={"sub": "agent-platform"},
+        ),
+        kid,
+    )
+
+    context = build_identity_context(await _verifier(jwks).verify_token(token), settings)
+
+    assert context.kind == "agent"
+    assert context.agent is not None
+    assert context.agent.agent_id == "agent:agent-platform"
+    assert context.on_behalf_of == "user-1"
+    assert context.auth_method == "client_credentials"
+    assert context.roles == ["operator"]
+    assert context.display_name == "ada"
+
+
+async def test_explicit_on_behalf_of_claim_wins_over_the_delegated_subject(
+    settings: Settings,
+) -> None:
+    pem, jwks, kid = _keypair()
+    token = _sign(
+        pem,
+        _claims(sub="user-1", act={"sub": "agent-platform"}, luban_on_behalf_of="user-7"),
+        kid,
+    )
+
+    context = build_identity_context(await _verifier(jwks).verify_token(token), settings)
+    assert context.on_behalf_of == "user-7"
 
 
 async def test_grants_fall_back_to_settings_defaults(settings: Settings) -> None:

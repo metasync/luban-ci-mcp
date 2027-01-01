@@ -77,10 +77,12 @@ async def test_policy_deny_short_circuits(make_runtime) -> None:
     assert result["denied_reason"] == "blocked by policy"
 
 
-async def test_require_approval_is_treated_as_not_accepted(make_runtime) -> None:
+async def test_require_approval_holds_the_call_pending_an_approval(make_runtime) -> None:
+    """FR-S5-030/031: ``require_approval`` holds the call; nothing is submitted."""
     result = await make_runtime(policy=_ApprovalPolicy()).call("whoami", _identity(), {})
     assert result["accepted"] is False
-    assert "approval" in result["denied_reason"]
+    assert result["approval"]["status"] == "pending"
+    assert result["approval"]["tool"] == "whoami"
 
 
 async def test_authorization_denies_operation_for_ungranted_tenant(make_runtime) -> None:

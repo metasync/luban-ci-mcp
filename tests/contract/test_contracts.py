@@ -14,8 +14,10 @@ import jsonschema
 import pytest
 
 import luban_ci_mcp
+from luban_ci_mcp.catalog import CatalogEntry
 from luban_ci_mcp.contracts import (
     AgentIdentity,
+    Approval,
     AuditEvent,
     Decision,
     IdentityContext,
@@ -27,6 +29,7 @@ from luban_ci_mcp.contracts import (
     Target,
     utcnow,
 )
+from luban_ci_mcp.policies import _parse_policy_center_decision, _policy_center_request
 
 CATALOG_PATH = Path(luban_ci_mcp.__file__).parent / "tool_catalog.json"
 
@@ -204,3 +207,143 @@ def test_request_envelope_validates(schemas: dict[str, dict], schema_registry) -
         schemas["tool-invocation.schema.json"], registry=schema_registry
     )
     assert list(validator.iter_errors(request)) == []
+
+
+# --- S5 contracts (approval handle, policy-center, registration) -----------
+
+
+def test_approval_handle_payloads_validate(validate, schemas: dict[str, dict]) -> None:
+    schema = schemas["approval.schema.json"]
+    now = utcnow()
+    handles = [
+        Approval(
+            approval_id="approval-000001",
+            status="pending",
+            tool="promote",
+            target=Target(project="demo", environment="prd"),
+            idempotency_key="agent:promoter:promote:0",
+            requested_by="agent:promoter",
+            on_behalf_of="user-1",
+            reason="promotion requires approval",
+            policy_matched_rule="approve-prod",
+            created_at=now,
+            expires_at=now,
+        ),
+        Approval(
+            approval_id="approval-000002",
+            status="approved",
+            tool="promote",
+            requested_by="agent:promoter",
+            approver="human:ada",
+            created_at=now,
+            decided_at=now,
+        ),
+        Approval(
+            approval_id="approval-000003",
+            status="expired",
+            tool="promote",
+            requested_by="agent:promoter",
+            created_at=now,
+            expires_at=now,
+            decided_at=now,
+        ),
+    ]
+    for handle in handles:
+        validate(handle.model_dump(mode="json", exclude_none=True), schema)
+
+
+def test_invocation_response_may_carry_a_held_approval(validate, schemas: dict[str, dict]) -> None:
+    """FR-S5-030: a held call returns the approval handle on the response."""
+    root = schemas["tool-invocation.schema.json"]
+    response_schema = {
+        "$schema": root["$schema"],
+        "$id": root["$id"],
+        "$defs": root["$defs"],
+        "$ref": "#/$defs/InvocationResponse",
+    }
+
+    validate(
+        {
+            "accepted": False,
+            "approval": {
+                "approval_id": "approval-000001",
+                "status": "pending",
+                "tool": "promote",
+                "requested_by": "agent:promoter",
+                "created_at": utcnow().isoformat(),
+            },
+        },
+        response_schema,
+    )
+
+
+def test_policy_center_evaluate_request_validates(validate, schemas: dict[str, dict]) -> None:
+    """FR-S5-021: the request the provider builds validates against the contract."""
+    tool = CatalogEntry(
+        name="promote",
+        kind="tool",
+        title="promote",
+        description="promote an app",
+        risk_tier="mutating_prod",
+        operation_kind="argo_workflow",
+        idempotent=False,
+        tenant_scoped=True,
+    )
+    identity = IdentityContext(
+        subject="agent:promoter",
+        kind="agent",
+        roles=["promoter"],
+        tenant_grants=["demo"],
+        environments=["snd", "prd"],
+        clusters=["snd"],
+    )
+
+    payload = _policy_center_request(identity, tool, Target(project="demo", environment="prd"))
+
+    validate(payload, schemas["policy-center-evaluate-request.schema.json"])
+    assert payload["action"] == "luban-ci:mutate"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"decision": "allow", "matched_rule_ids": ["r-allow"], "reason": "ok"},
+        {"decision": "deny", "matched_rule_ids": [], "reason": "fail-closed default"},
+        {
+            "decision": "require_approval",
+            "matched_rule_ids": ["r-approve"],
+            "reason": "promotion needs approval",
+            "approval_tier": "tier_1",
+            "approval": {"tier": "tier_1", "decided_by_roles": ["platform-admin"]},
+        },
+    ],
+)
+def test_policy_decision_response_validates_and_parses(
+    validate, schemas: dict[str, dict], payload: dict
+) -> None:
+    """The vendored policy-decision (v2) is what the provider consumes, verbatim."""
+    validate(payload, schemas["policy-decision.schema.json"])
+    decision = _parse_policy_center_decision(payload, provider="policy-center")
+    assert decision.outcome == payload["decision"]
+
+
+def test_registration_descriptor_validates(validate, schemas: dict[str, dict]) -> None:
+    """FR-S5-011: the descriptor the AIOps broker consumes is a fixed shape."""
+    descriptor = {
+        "descriptor_version": "1",
+        "server": {"name": "luban-ci-mcp", "version": "0.2.0"},
+        "transport": {
+            "type": "streamable-http",
+            "url": "https://luban-ci-mcp.luban-ci.svc.cluster.local/mcp",
+        },
+        "auth": {
+            "scheme": "bearer",
+            "issuer": "https://keycloak.example/realms/luban",
+            "jwks_url": "https://keycloak.example/realms/luban/protocol/openid-connect/certs",
+            "audience": "luban-ci-mcp",
+        },
+        "catalog": {"version": "0.2.0", "digest": "sha256:" + "0" * 64},
+        "health": {"live_path": "/healthz", "ready_path": "/readyz"},
+    }
+
+    validate(descriptor, schemas["registration-descriptor.schema.json"])

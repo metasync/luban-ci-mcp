@@ -320,6 +320,7 @@ def make_runtime(settings: Settings):
         platform_factory=None,
         settings=None,
         limiter=None,
+        approvals=None,
     ) -> Runtime:
         active = settings or base_settings
         factory = platform_factory
@@ -334,6 +335,7 @@ def make_runtime(settings: Settings):
             tracer=tracer or trace.get_tracer("luban-ci-mcp-tests"),
             limiter=limiter,
             platform_factory=factory,
+            approvals=approvals,
         )
 
     return _make

@@ -12,9 +12,16 @@ from typing import Any, Awaitable, Callable
 
 from opentelemetry import trace
 
+from .approvals import (
+    ApprovalError,
+    ApprovalProvider,
+    InMemoryApprovalProvider,
+    PolicyCenterApprovalProvider,
+)
 from .catalog import Catalog, CatalogEntry, load_catalog
 from .config import Settings
 from .contracts import (
+    Approval,
     AuditEvent,
     Decision,
     IdentityContext,
@@ -46,7 +53,12 @@ from .platform import (
     current_resolved_cluster,
     set_resolved_cluster,
 )
-from .policies import AllowAllPolicy, LocalConfigPolicy, PolicyDecisionProvider
+from .policies import (
+    AllowAllPolicy,
+    LocalConfigPolicy,
+    PolicyCenterPolicy,
+    PolicyDecisionProvider,
+)
 from .ratelimit import RateLimiter
 from .readiness import clear_advisory, current_advisory
 from .reads import READ_HANDLERS
@@ -97,6 +109,7 @@ class Runtime:
         tracer: trace.Tracer,
         limiter: RateLimiter | None = None,
         platform_factory: PlatformClientFactory | None = None,
+        approvals: ApprovalProvider | None = None,
     ) -> None:
         self.settings = settings
         self.catalog = catalog
@@ -107,6 +120,9 @@ class Runtime:
         self.limiter = limiter or RateLimiter(
             window_seconds=settings.rate_limit_window_seconds,
             max_requests=settings.rate_limit_max_writes,
+        )
+        self.approvals = approvals or InMemoryApprovalProvider(
+            ttl_seconds=settings.approval_timeout_seconds
         )
         self._platform_factory = platform_factory
 
@@ -174,7 +190,32 @@ class Runtime:
             if decision.outcome == "deny":
                 return self._deny(identity, entry, target, decision, trace_id, arguments)
 
+            # FR-S5-030/031: `require_approval` holds the call behind a distinct
+            # `Approval` handle — nothing is submitted until it is granted. A call
+            # that is pending/denied/expired returns here; a granted one falls
+            # through and submits, carrying its provenance onto the terminal event.
+            approval: Approval | None = None
             if decision.outcome == "require_approval":
+                short_circuit, approval = self._resolve_approval(
+                    identity, entry, target, decision, trace_id, arguments
+                )
+                if short_circuit is not None:
+                    return short_circuit
+
+            # Enforce the declared risk tier in the one pipeline (FR-S3.5-020/021,
+            # Art. I): a `destructive` capability is fail-closed — it proceeds only
+            # under an *explicit* policy allow (a decision naming the matched rule),
+            # never a blanket default. `mutating_prod`/`destructive` also require the
+            # `prd` grant, enforced via `effective_target` + `authorize` below. A
+            # granted approval counts as an explicit authorization for the hold.
+            tier_reason = tier_denial(
+                entry,
+                explicitly_allowed=(
+                    (verdict.outcome == "allow" and verdict.matched_rule is not None)
+                    or approval is not None
+                ),
+            )
+            if tier_reason is not None:
                 return self._deny(
                     identity,
                     entry,
@@ -182,23 +223,8 @@ class Runtime:
                     decision,
                     trace_id,
                     arguments,
-                    reason=decision.reason or "approval required",
-                )
-
-            # Enforce the declared risk tier in the one pipeline (FR-S3.5-020/021,
-            # Art. I): a `destructive` capability is fail-closed — it proceeds only
-            # under an *explicit* policy allow (a decision naming the matched rule),
-            # never a blanket default. `mutating_prod`/`destructive` also require the
-            # `prd` grant, enforced via `effective_target` + `authorize` below.
-            tier_reason = tier_denial(
-                entry,
-                explicitly_allowed=(
-                    verdict.outcome == "allow" and verdict.matched_rule is not None
-                ),
-            )
-            if tier_reason is not None:
-                return self._deny(
-                    identity, entry, target, decision, trace_id, arguments, reason=tier_reason
+                    reason=tier_reason,
+                    approval=approval,
                 )
 
             try:
@@ -213,6 +239,7 @@ class Runtime:
                     trace_id,
                     arguments,
                     reason=exc.reason,
+                    approval=approval,
                 )
 
             # Per-principal, per-tool rate limiting on writes, before submit
@@ -231,6 +258,7 @@ class Runtime:
                         arguments,
                         reason=limit.reason,
                         result_status="rate_limited",
+                        approval=approval,
                     )
 
             try:
@@ -245,6 +273,7 @@ class Runtime:
                     trace_id,
                     arguments,
                     reason=exc.reason,
+                    approval=approval,
                 )
             except OperationNotFound as exc:
                 span.record_exception(exc)
@@ -256,6 +285,7 @@ class Runtime:
                     result_status="error",
                     trace_id=trace_id,
                     arguments=arguments,
+                    approval=approval,
                 )
                 raise
             except PlatformError as exc:
@@ -269,6 +299,7 @@ class Runtime:
                     result_status="error",
                     trace_id=trace_id,
                     arguments=arguments,
+                    approval=approval,
                 )
                 return {"accepted": False, "error": {"code": exc.code, "message": str(exc)}}
 
@@ -285,10 +316,105 @@ class Runtime:
                 trace_id=trace_id,
                 arguments=arguments,
                 operation_id=operation_id,
+                reason=_approval_note(approval),
+                approval=approval,
             )
             return {"accepted": True, "result": result}
 
     # -- helpers ---------------------------------------------------------
+
+    def _approval_key(
+        self,
+        identity: IdentityContext,
+        entry: CatalogEntry,
+        target: Target | None,
+        arguments: dict[str, Any],
+    ) -> str:
+        """The key an approval is deduped by (FR-S5-031, §8 decision 11).
+
+        A caller-supplied ``idempotency_key`` is honoured so a retry maps to the
+        same handle; with none, a stable key is derived from the principal, tool
+        and arguments so identical repeats still dedupe to one pending approval.
+        """
+        key = arguments.get("idempotency_key")
+        if key:
+            return str(key)
+        return f"{principal_key(identity)}:{entry.name}:{arguments_digest(arguments)}"
+
+    def _resolve_approval(
+        self,
+        identity: IdentityContext,
+        entry: CatalogEntry,
+        target: Target | None,
+        decision: Decision,
+        trace_id: str,
+        arguments: dict[str, Any],
+    ) -> tuple[dict[str, Any] | None, Approval | None]:
+        """Hold a ``require_approval`` call (FR-S5-030 … FR-S5-034).
+
+        Returns ``(short_circuit, approval)``: a ``dict`` to return when the call
+        is held pending or denied/expired (or the provider is unavailable — fail
+        closed, nothing submitted), or ``(None, approval)`` when it is granted so
+        the normal pipeline proceeds and the provenance rides the terminal event.
+        """
+        key = self._approval_key(identity, entry, target, arguments)
+        try:
+            approval = self.approvals.request(
+                tool=entry.name,
+                target=target,
+                requested_by=principal_key(identity),
+                on_behalf_of=identity.on_behalf_of,
+                idempotency_key=key,
+                reason=decision.reason or "approval required by policy",
+                matched_rule=decision.matched_rule,
+            )
+        except ApprovalError as exc:
+            # Fail-closed: an approval we cannot even create denies the call.
+            return (
+                self._deny(
+                    identity,
+                    entry,
+                    target,
+                    decision,
+                    trace_id,
+                    arguments,
+                    reason=f"approval unavailable: {exc}",
+                ),
+                None,
+            )
+
+        if approval.status == "approved":
+            return None, approval
+        if approval.status in ("denied", "expired"):
+            return (
+                self._deny(
+                    identity,
+                    entry,
+                    target,
+                    decision,
+                    trace_id,
+                    arguments,
+                    reason=approval.reason or f"approval {approval.status}",
+                    approval=approval,
+                ),
+                None,
+            )
+        # Pending: nothing is submitted; the caller polls the returned handle.
+        self._audit(
+            identity=identity,
+            entry=entry,
+            target=target,
+            decision=decision,
+            result_status="approval_pending",
+            trace_id=trace_id,
+            arguments=arguments,
+            reason=approval.reason or "awaiting approval",
+            approval=approval,
+        )
+        return (
+            {"accepted": False, "approval": approval.model_dump(mode="json", exclude_none=True)},
+            None,
+        )
 
     def _deny(
         self,
@@ -300,6 +426,7 @@ class Runtime:
         arguments: dict[str, Any],
         reason: str | None = None,
         result_status: str = "denied",
+        approval: Approval | None = None,
     ) -> dict[str, Any]:
         reason = reason or decision.reason or f"denied by policy '{decision.provider}'"
         self._audit(
@@ -311,6 +438,7 @@ class Runtime:
             trace_id=trace_id,
             arguments=arguments,
             reason=reason,
+            approval=approval,
         )
         return {"accepted": False, "denied_reason": reason}
 
@@ -326,6 +454,7 @@ class Runtime:
         arguments: dict[str, Any],
         operation_id: str | None = None,
         reason: str | None = None,
+        approval: Approval | None = None,
     ) -> None:
         # Carry the *resolved* cluster on the single audit event, even when the
         # caller supplied no cluster (FR-S4-050, Art. IX).
@@ -350,6 +479,7 @@ class Runtime:
             risk_tier=entry.risk_tier,  # type: ignore[arg-type]
             decision=decision,
             operation_id=operation_id,
+            approval_id=approval.approval_id if approval is not None else None,
             result_status=result_status,  # type: ignore[arg-type]
             reason=reason,
             arguments_digest=arguments_digest(arguments),
@@ -378,17 +508,62 @@ def _extract_target(arguments: dict[str, Any]) -> Target | None:
     return target
 
 
+def _approval_note(approval: Approval | None) -> str | None:
+    """The reason recorded on the terminal event of a granted call (FR-S5-034).
+
+    A call that ran under an approval records which handle authorized it, so the
+    granted approval stays traceable on the *succeeded* audit event (the handle
+    itself is also carried on ``approval_id``).
+    """
+    if approval is None:
+        return None
+    if approval.approver:
+        return f"executed after approval {approval.approval_id} granted by {approval.approver}"
+    return f"executed after approval {approval.approval_id} granted"
+
+
 def _build_policy(settings: Settings) -> PolicyDecisionProvider:
     """Select the ``PolicyDecisionProvider`` by configuration (FR-S3.5-030/032).
 
     The provider is chosen server-side, mirroring the backend selection; no
     handler branches on it. ``local-config`` evaluates the committed declarative
-    policy document (fail-closed by default); ``allow-all`` is the S0 stub, kept
-    for local development only.
+    policy document (fail-closed by default); ``policy-center`` delegates the
+    decision to the AIOps policy-center over a bounded, fail-closed call, with an
+    opt-in, audited degrade to ``local-config`` (FR-S5-020 … FR-S5-024);
+    ``allow-all`` is the S0 stub, kept for local development only.
     """
     if settings.policy_provider == "local-config":
         return LocalConfigPolicy.from_file(settings.policy_path)
+    if settings.policy_provider == "policy-center":
+        fallback = (
+            LocalConfigPolicy.from_file(settings.policy_path)
+            if settings.policy_center_degrade_to_local_config
+            else None
+        )
+        return PolicyCenterPolicy(
+            endpoint=settings.policy_center_endpoint or "",
+            token=settings.policy_center_token,
+            timeout_seconds=settings.policy_center_timeout_seconds,
+            fallback=fallback,
+        )
     return AllowAllPolicy()
+
+
+def _build_approvals(settings: Settings) -> ApprovalProvider:
+    """Select the ``ApprovalProvider`` by configuration (FR-S5-030/032).
+
+    The self-contained ``in-memory`` provider (the default) holds and decides
+    approvals locally; ``policy-center`` mediates them through the AIOps
+    policy-center approval API (SPEC-089). Like the policy provider, it is
+    chosen server-side — no handler branches on it.
+    """
+    if settings.approval_provider == "policy-center":
+        return PolicyCenterApprovalProvider(
+            endpoint=settings.approval_endpoint or "",
+            token=settings.policy_center_token,
+            timeout_seconds=settings.policy_center_timeout_seconds,
+        )
+    return InMemoryApprovalProvider(ttl_seconds=settings.approval_timeout_seconds)
 
 
 def build_runtime(settings: Settings) -> Runtime:
@@ -400,6 +575,7 @@ def build_runtime(settings: Settings) -> Runtime:
         policy=_build_policy(settings),
         audit=AuditEmitter(settings.audit_sink),
         tracer=init_tracing(settings),
+        approvals=_build_approvals(settings),
     )
     # Backend selection by configuration (FR-S2-015). The Argo-backed backend
     # resolves a per-cluster client through the runtime, so a submission and its

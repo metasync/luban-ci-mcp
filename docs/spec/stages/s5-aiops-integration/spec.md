@@ -2,7 +2,7 @@
 
 - **Version:** 0.1.0
 - **Stage:** S5
-- **Status:** Proposed
+- **Status:** Verified
 - **Constitution:** [../constitution.md](../../constitution.md)
 - **Product spec:** [../product-spec.md](../../product-spec.md)
 - **Predecessor:** [S4 spec](../s4-multi-cluster/spec.md) — Verified
@@ -25,7 +25,7 @@ Today the AIOps path is **described but not integrated**, and the policy seam is
 - Run-time authorization is decided by the server-local
   [`local-config`](../../../../src/luban_ci_mcp/policies.py) provider (S3.5);
   the AIOps `policy-center` is not consulted. [`policy-provider.md`](../../../reference/policy-provider.md)
-  records this as the deliberate seam: "a later provider (the AIOps
+  recorded this as the deliberate seam: "a later provider (the AIOps
   `policy-center`, S5) can drop in."
 - The `require_approval` outcome is realized only as a **denial-with-reason**
   ([`require_approval`](../../../reference/policy-provider.md)); there is no
@@ -279,6 +279,25 @@ catalog (Art. I); the AIOps platform stays a **consumer**, never the owner
   normalizes into `IdentityContext` (product spec §8).
 - The S3.5 `PolicyDecisionProvider` seam, the `require_approval` outcome, and the
   `local-config` provider exist and are unchanged in shape.
+- **Client-side M2/M3 landed contract-first (handoff).** The `policy-center`
+  `PolicyDecisionProvider` and the self-contained `Approval` handle/provider ship
+  **ahead of** the AIOps service, selected server-side by configuration and
+  contract-tested against the new schemas. The AIOps-side counterpart is authored
+  as **`luban-aiops` SPEC-089** (*Policy Center — Decision & Approval APIs*), so
+  the `policy-center` service is built to the exact same contract. Live
+  acceptance (M7) is gated on that service existing.
+- **Live-acceptance gates confirmed with the SPEC-089 owner (joint).** Two
+  conditions must hold before M7 acceptance, recorded on the AIOps side in
+  SPEC-089 **R-5**:
+  - **Roles-claim mapping.** The client reads roles from the `luban_roles` claim
+    (the S3.5 `luban_*` convention) and now **falls back to the standard `roles`
+    claim** the AIOps identity-broker emits, so `policy-center`'s canonical roles
+    (`platform-admin | approver | operator | developer`) reach the decision
+    request and its `roles_any` gating is satisfiable; unmapped, roles arrive
+    empty and every `luban-ci:*` call denies.
+  - **Cluster network.** The server (orbstack) and the platform (dev-k8s) must
+    share a cluster network; SPEC-089's `policy-center` ships
+    `POLICY_CENTER_ENABLED` default-off until this acceptance.
 
 ## 8. Resolved decisions
 

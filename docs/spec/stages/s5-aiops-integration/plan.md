@@ -3,7 +3,7 @@
 - **Version:** 0.1.0
 - **Stage:** S5
 - **Spec:** [spec.md](spec.md)
-- **Status:** Proposed
+- **Status:** Verified
 
 ## 1. Approach
 
@@ -111,11 +111,14 @@ already pending returns the **same** `Approval` (§8 decision 11).
 Agents arrive with a **distinct per-agent principal** (`kind: agent`,
 `agent.agent_id`) resolved via the AIOps identity-broker
 (`client_credentials`/`workload_identity`); there is no shared broad agent
-credential (FR-S5-040, Art. V). When an agent acts for a human, `on_behalf_of` is
-carried onto the workflow labels (`luban.io/requested-by`,
-`luban.io/on-behalf-of`) and the audit event (FR-S5-041). Per-principal rate
-limiting and independent revocation are inherited unchanged from S3.5
-(FR-S5-042).
+credential (FR-S5-040, Art. V). The broker fronts an agent with a **delegated**
+token (RFC 8693): the acting agent/service is the `act.sub` and the human is the
+`sub`, so the server reads `act.sub` → `agent:<name>` and the `sub` → the human it
+acts for; an explicit `luban_on_behalf_of` claim wins when present. When an agent
+acts for a human, `on_behalf_of` is carried onto the workflow labels
+(`luban.io/requested-by`, `luban.io/on-behalf-of`) and the audit event
+(FR-S5-041). Per-principal rate limiting and independent revocation are inherited
+unchanged from S3.5 (FR-S5-042).
 
 ### 3.5 Governance inheritance
 
@@ -166,6 +169,35 @@ descriptor plus the new provider and `Approval` contract (Art. I).
    approval path and a fail-closed outage) against `orbstack`.
 9. Write the docs; flip S5 tasks and stage status (Proposed → In progress →
    Implemented → Verified) per the [status convention](../../../README.md#status-tracking).
+
+> **Progress (Verified).** Steps 1–4 landed ahead of the AIOps service — the
+> descriptor/`Approval` schemas + contract tests, the fail-closed
+> `policy-center` `PolicyDecisionProvider`, the opt-in audited `local-config`
+> degrade, and the `Approval` handle/request-hold-resume flow wired into the single
+> pipeline (all selected server-side by configuration). Step 6's
+> **descriptor emission** ships: the server publishes it at `/descriptor`, derived
+> from the catalog + configuration, for the broker to register the server from as a
+> standard MCP upstream (`catalog.digest` pins the served catalog). **Step 5 (agent
+> identity)** resolves the broker's delegated `act` claim to a distinct
+> `agent:<name>` principal with the human on `on_behalf_of`, carried onto the
+> labels + audit (§3.4). Step 6's no-bypass/parity invariant (M5) is covered by
+> tests: one governed surface (the catalog is the single tool source; a denial is
+> enforced identically direct or proxied), the stdio bridge holds no credential and
+> resolves no policy, and every invocation still emits exactly one audit event +
+> span with a machine-readable reason. The **configuration seam (M6)** is closed:
+> every S5 setting (provider, policy-center endpoint/auth/timeout, degrade,
+> approval provider/endpoint/timeout) is environment-driven with safe, offline
+> defaults and no hardcoded endpoint. The AIOps-side counterpart, **`luban-aiops`
+> SPEC-089** (*Policy Center*), is built and deployed, and **step 8 — the fresh,
+> independent M7 live acceptance** — has run green against it (2027-01-01):
+> registration with the catalog intact, `policy-center`-made decisions, a
+> fail-closed outage, the hold/grant/deny/expiry approval path, a distinct agent
+> principal with `on_behalf_of`, direct-access parity (`401` token-less, no extra
+> capability), `rbac_denied` as the RBAC source of truth, and identical results
+> over both transports with a credential-free bridge. The **M8 docs** ship too — a
+> broker-registration guide, the `policy-center` delegation contract (with the
+> decision mapping) and an approval-flow reference, with the `README` status line
+> and `CHANGELOG` reflecting S5.
 
 ## 6. Risks & mitigations
 

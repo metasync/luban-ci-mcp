@@ -1,10 +1,10 @@
 """Audit hardening (FR-S3.5-060 … FR-S3.5-062, AC-S3.5-006).
 
-Every invocation emits exactly one audit event — allow, deny, require_approval,
-rate_limited or error — carrying the risk tier, decision provenance, an arguments
-digest and the trace id. No secret is ever written; only the digest. An
-operational event is correlated with its ``operation_id``, and a policy or
-rate-limit denial carries none.
+Every invocation emits exactly one audit event — allow (succeeded), deny, a
+require_approval hold (``approval_pending``), rate_limited or error — carrying
+the risk tier, decision provenance, an arguments digest and the trace id. No
+secret is ever written; only the digest. An operational event is correlated with
+its ``operation_id``, and a policy or rate-limit denial carries none.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from luban_ci_mcp.catalog import load_catalog
 from luban_ci_mcp.contracts import IdentityContext
 from luban_ci_mcp.observability import AuditEmitter, arguments_digest
 from luban_ci_mcp.operations import ArgoOperationBackend
-from luban_ci_mcp.policies import AllowAllPolicy, LocalConfigPolicy
+from luban_ci_mcp.policies import AllowAllPolicy, LocalConfigPolicy, PolicyCenterPolicy
 from luban_ci_mcp.ratelimit import RateLimiter
 
 TARGET = {"project": "demo"}
@@ -93,7 +93,7 @@ async def test_one_event_for_a_policy_denial(settings) -> None:
     assert event["risk_tier"] == "mutating_prod"
 
 
-async def test_one_event_for_a_require_approval_denial(settings) -> None:
+async def test_one_event_for_a_require_approval_hold(settings) -> None:
     stream = io.StringIO()
     policy = _policy(
         "allow",
@@ -107,11 +107,12 @@ async def test_one_event_for_a_require_approval_denial(settings) -> None:
     result = await runtime.call("promote", _identity(), {"target": TARGET, "app_name": "api"})
 
     assert result["accepted"] is False
-    assert result["denied_reason"] == "promotion requires approval"
+    assert result["approval"]["status"] == "pending"
     (event,) = _events(stream)
-    assert event["result_status"] == "denied"
+    assert event["result_status"] == "approval_pending"
     assert event["decision"]["matched_rule"] == "approve-promote"
     assert event["reason"] == "promotion requires approval"
+    assert event["approval_id"] == result["approval"]["approval_id"]
 
 
 async def test_one_event_for_a_rate_limited_denial(settings, fake_platform) -> None:
@@ -186,3 +187,59 @@ async def test_a_rate_limit_denial_carries_no_operation_id(settings, fake_platfo
     events = _events(stream)
     assert events[0]["operation_id"]  # succeeded → correlated
     assert "operation_id" not in events[1]  # rate_limited → none
+
+
+# --- delegated decision provenance & fail-closed reason (FR-S5-080) ---------
+
+
+def _policy_center(transport) -> PolicyCenterPolicy:
+    return PolicyCenterPolicy(
+        endpoint="http://policy-center/policy/evaluate", transport=transport
+    )
+
+
+async def test_a_policy_center_decision_is_audited_with_provenance_and_reason(
+    settings, fake_platform
+) -> None:
+    """FR-S5-021/080, AC-S5-002: the delegated decision rides the audit event with
+    its provider, matched rule and a machine-readable reason."""
+    stream = io.StringIO()
+    policy = _policy_center(
+        lambda payload: {
+            "decision": "deny",
+            "matched_rule_ids": ["deny-prod-promote"],
+            "reason": "promotion not permitted",
+        }
+    )
+    runtime = _runtime(settings, stream=stream, policy=policy, platform=fake_platform())
+
+    result = await runtime.call("promote", _identity(), {"target": TARGET, "app_name": "api"})
+
+    assert result["accepted"] is False
+    (event,) = _events(stream)
+    assert event["result_status"] == "denied"
+    assert event["decision"]["provider"] == "policy-center"
+    assert event["decision"]["outcome"] == "deny"
+    assert event["decision"]["matched_rule"] == "deny-prod-promote"
+    assert event["reason"] == "promotion not permitted"
+
+
+async def test_a_fail_closed_degradation_is_audited_with_a_reason(settings, fake_platform) -> None:
+    """FR-S5-022/080, AC-S5-003: a policy-center outage denies fail-closed; the
+    audit event carries the reason and nothing is submitted."""
+    stream = io.StringIO()
+    platform = fake_platform()
+
+    def _boom(payload):
+        raise RuntimeError("connection refused")
+
+    policy = _policy_center(_boom)
+    runtime = _runtime(settings, stream=stream, policy=policy, platform=platform)
+
+    result = await runtime.call("promote", _identity(), {"target": TARGET, "app_name": "api"})
+
+    assert result["accepted"] is False
+    (event,) = _events(stream)
+    assert event["decision"]["provider"] == "policy-center"
+    assert "fail-closed" in event["reason"]
+    assert [call[0] for call in platform.calls].count("create_workflow") == 0

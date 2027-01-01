@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
+from luban_ci_mcp.capabilities import build_runtime
 from luban_ci_mcp.config import Settings
 
 
@@ -102,3 +103,69 @@ def test_cluster_settings_are_environment_driven(monkeypatch) -> None:
 def test_cluster_default_auth_rejects_an_unknown_mode() -> None:
     with pytest.raises(ValidationError):
         Settings(cluster_default_auth="kerberos")
+
+
+# -- S5 AIOps integration settings (FR-S5-061) ------------------------------
+
+
+def test_s5_settings_defaults_are_safe(settings: Settings) -> None:
+    """FR-S5-061: the S5 seams default to the self-contained, offline posture —
+    no policy-center endpoint/token, no degrade, local in-memory approvals."""
+    assert settings.policy_center_endpoint is None
+    assert settings.policy_center_token is None
+    assert settings.policy_center_timeout_seconds == 5.0
+    assert settings.policy_center_degrade_to_local_config is False
+    assert settings.approval_provider == "in-memory"
+    assert settings.approval_endpoint is None
+    assert settings.approval_timeout_seconds == 3600.0
+
+
+def test_s5_settings_are_environment_driven(monkeypatch) -> None:
+    """FR-S5-061: the provider, endpoint, auth and timeouts all come from
+    configuration (prefix ``LUBAN_CI_MCP_``) — nothing is hardcoded."""
+    monkeypatch.setenv("LUBAN_CI_MCP_POLICY_PROVIDER", "policy-center")
+    monkeypatch.setenv("LUBAN_CI_MCP_POLICY_CENTER_ENDPOINT", "https://pc.example/policy/evaluate")
+    monkeypatch.setenv("LUBAN_CI_MCP_POLICY_CENTER_TOKEN", "svc-token")
+    monkeypatch.setenv("LUBAN_CI_MCP_POLICY_CENTER_TIMEOUT_SECONDS", "2.5")
+    monkeypatch.setenv("LUBAN_CI_MCP_POLICY_CENTER_DEGRADE_TO_LOCAL_CONFIG", "true")
+    monkeypatch.setenv("LUBAN_CI_MCP_APPROVAL_PROVIDER", "policy-center")
+    monkeypatch.setenv("LUBAN_CI_MCP_APPROVAL_ENDPOINT", "https://pc.example/approvals")
+    monkeypatch.setenv("LUBAN_CI_MCP_APPROVAL_TIMEOUT_SECONDS", "600")
+
+    settings = Settings()
+
+    assert settings.policy_provider == "policy-center"
+    assert settings.policy_center_endpoint == "https://pc.example/policy/evaluate"
+    assert settings.policy_center_token == "svc-token"
+    assert settings.policy_center_timeout_seconds == 2.5
+    assert settings.policy_center_degrade_to_local_config is True
+    assert settings.approval_provider == "policy-center"
+    assert settings.approval_endpoint == "https://pc.example/approvals"
+    assert settings.approval_timeout_seconds == 600.0
+
+
+def test_selecting_the_policy_center_provider_requires_an_endpoint() -> None:
+    """FR-S5-061: there is no hardcoded endpoint — selecting the provider without
+    one fails fast rather than falling back to a built-in URL."""
+    with pytest.raises(ValidationError) as excinfo:
+        Settings(policy_provider="policy-center")
+    assert "POLICY_CENTER_ENDPOINT" in str(excinfo.value)
+
+
+def test_selecting_the_policy_center_approval_provider_requires_an_endpoint() -> None:
+    with pytest.raises(ValidationError) as excinfo:
+        Settings(approval_provider="policy-center")
+    assert "APPROVAL_ENDPOINT" in str(excinfo.value)
+
+
+def test_settings_select_the_delegating_providers() -> None:
+    """FR-S5-061: configuration — not code — chooses the delegating providers."""
+    config = Settings(
+        policy_provider="policy-center",
+        policy_center_endpoint="https://pc.example/policy/evaluate",
+        approval_provider="policy-center",
+        approval_endpoint="https://pc.example/approvals",
+    )
+    runtime = build_runtime(config)
+    assert runtime.policy.name == "policy-center"
+    assert runtime.approvals.name == "policy-center"

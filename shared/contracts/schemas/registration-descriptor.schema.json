@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/registration-descriptor.schema.json",
+  "title": "Luban CI MCP Registration Descriptor",
+  "description": "The machine-readable descriptor the AIOps tool-gateway / mcp-broker consumes to register luban-ci-mcp as a standard MCP upstream, declaratively and without per-integration code (FR-S5-011). It is derived from the tool catalog plus server configuration, carries the versioned catalog reference the broker/policy layer aggregates, and introduces no bespoke protocol — the upstream is the server's ordinary Streamable HTTP MCP endpoint.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["descriptor_version", "server", "transport", "auth", "catalog", "health"],
+  "properties": {
+    "descriptor_version": {
+      "type": "string",
+      "description": "Version of this descriptor contract."
+    },
+    "server": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version"],
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" }
+      }
+    },
+    "transport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "url"],
+      "description": "How the upstream is reached. Only the standard streamable-http MCP transport is exposed (FR-S5-010).",
+      "properties": {
+        "type": { "type": "string", "const": "streamable-http" },
+        "url": {
+          "type": "string",
+          "description": "The full MCP endpoint URL the broker fronts (host + http_path)."
+        }
+      }
+    },
+    "auth": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["scheme"],
+      "description": "The credential scheme the broker presents. The server resolves grants from this identity; broker-supplied context is never trusted in place of platform RBAC (FR-S5-014).",
+      "properties": {
+        "scheme": { "type": "string", "enum": ["none", "bearer"] },
+        "issuer": { "type": "string" },
+        "jwks_url": { "type": "string" },
+        "audience": { "type": "string" }
+      }
+    },
+    "catalog": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "digest"],
+      "description": "The versioned tool catalog the broker/policy layer aggregates — the single source of truth (FR-S5-012). The digest pins the exact catalog content the server serves.",
+      "properties": {
+        "version": { "type": "string" },
+        "digest": {
+          "type": "string",
+          "description": "Content digest of the served tool catalog (sha256:<hex>)."
+        }
+      }
+    },
+    "health": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["live_path", "ready_path"],
+      "properties": {
+        "live_path": { "type": "string" },
+        "ready_path": { "type": "string" }
+      }
+    }
+  }
+}

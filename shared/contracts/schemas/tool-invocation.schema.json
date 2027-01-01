@@ -51,6 +51,10 @@
           "$ref": "operation.schema.json",
           "description": "Present when the invocation is backed by an asynchronous operation."
         },
+        "approval": {
+          "$ref": "approval.schema.json",
+          "description": "Present when a policy require_approval decision holds the invocation. Nothing is submitted while the approval is pending; the backing Operation is created only once it is granted (FR-S5-030/032)."
+        },
         "result": {
           "type": "object",
           "description": "Present for synchronous/inline results (e.g. render-plan output)."

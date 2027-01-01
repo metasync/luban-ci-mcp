@@ -122,6 +122,13 @@ All settings are environment-driven with the `LUBAN_CI_MCP_` prefix; see
 > (`cluster_registry`) so a deployment can migrate its `luban-config` data without
 > a code change; a registered cluster name is a stable id, not an `snd`/`prd`
 > alias.
+>
+> To read a `luban-config` that **still carries the legacy `cluster_map` key**
+> (e.g. a platform config predating the S4 reshape), point the setting at it —
+> set `LUBAN_CI_MCP_CLUSTER_REGISTRY_KEY=cluster_map` — instead of reshaping the
+> ConfigMap first. Without it the write path fails `cluster_unreachable` ("no
+> granted cluster is registered for this principal"); this is exactly the seam the
+> S5 live acceptance had to set.
 
 ## Transports
 

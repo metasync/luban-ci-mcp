@@ -18,6 +18,7 @@ from luban_ci_mcp.contracts import IdentityContext, Target
 from luban_ci_mcp.policies import (
     AllowAllPolicy,
     LocalConfigPolicy,
+    PolicyCenterPolicy,
     PolicyError,
 )
 
@@ -260,9 +261,16 @@ def test_shipped_document_is_fail_closed_for_destructive_and_allows_reads() -> N
 
 
 def test_provider_selection_is_config_driven(tmp_path) -> None:
-    """FR-S3.5-030/032: ``build_runtime`` selects the provider by configuration."""
+    """FR-S3.5-030/032, FR-S5-020: ``build_runtime`` selects the provider by configuration."""
     local = capabilities._build_policy(Settings(policy_provider="local-config"))
     stub = capabilities._build_policy(Settings(policy_provider="allow-all"))
+    center = capabilities._build_policy(
+        Settings(
+            policy_provider="policy-center",
+            policy_center_endpoint="http://policy-center/policy/evaluate",
+        )
+    )
 
     assert isinstance(local, LocalConfigPolicy)
     assert isinstance(stub, AllowAllPolicy)
+    assert isinstance(center, PolicyCenterPolicy)

@@ -21,9 +21,13 @@
       "type": "string",
       "description": "Correlates the audit event with the resulting operation, when one was created."
     },
+    "approval_id": {
+      "type": "string",
+      "description": "The approval handle an invocation is held behind, when policy required one (FR-S5-034). Set while pending and on the terminal event once the approval is granted/denied/expired."
+    },
     "result_status": {
       "type": "string",
-      "enum": ["accepted", "denied", "rate_limited", "succeeded", "failed", "partial", "error"]
+      "enum": ["accepted", "denied", "rate_limited", "approval_pending", "succeeded", "failed", "partial", "error"]
     },
     "reason": {
       "type": "string",

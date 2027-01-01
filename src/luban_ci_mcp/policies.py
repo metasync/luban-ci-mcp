@@ -2,16 +2,19 @@
 
 S0 shipped an allow-all stub. S3.5 adds the ``local-config`` provider, which
 evaluates a declarative document into ``allow`` / ``deny`` / ``require_approval``
-per (principal kind, risk tier, environment, tool). The seam is unchanged, so a
-later provider (the AIOps ``policy-center``, S5) can replace it without touching
-any tool.
+per (principal kind, risk tier, environment, tool). S5 adds the
+``policy-center`` provider, which delegates the decision to the AIOps
+``policy-center`` over a synchronous request/response, fail-closed. The seam is
+unchanged, so either provider can be selected server-side without touching any
+tool.
 """
 
 from __future__ import annotations
 
 import json
+import urllib.request
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, Callable, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -168,5 +171,179 @@ class LocalConfigPolicy:
                 "no policy rule matched; applying the default outcome "
                 f"'{self._document.default_outcome}'"
             ),
+        )
+
+
+# --- S5 policy-center delegation (FR-S5-020 … FR-S5-024) -------------------
+#
+# The provider maps a call onto the AIOps policy-center's action vocabulary
+# rather than sending the raw tool: the evaluated ``action`` is a *risk-tier*
+# action — the level of blast radius — and the specific tool rides the optional
+# ``tool_name`` so a policy may still key on it (S5 §8, FR-S5-033). A tool's
+# tier is catalog-declared, so the mapping cannot be steered by a caller.
+
+_ACTION_BY_RISK_TIER = {
+    "read_only": "luban-ci:read",
+    "mutating_snd": "luban-ci:mutate",
+    "mutating_infra": "luban-ci:mutate",
+    "mutating_prod": "luban-ci:mutate",
+    "destructive": "luban-ci:destroy",
+}
+# An unknown tier must not silently downgrade: it is treated as the most
+# restrictive action so a catalog/schema drift fails closed (Art. VIII).
+_DEFAULT_ACTION = "luban-ci:destroy"
+_DECISION_OUTCOMES = frozenset({"allow", "deny", "require_approval"})
+
+
+def policy_center_action(risk_tier: str) -> str:
+    """The namespaced action the policy-center evaluates for a risk tier."""
+    return _ACTION_BY_RISK_TIER.get(risk_tier, _DEFAULT_ACTION)
+
+
+def _policy_center_request(
+    identity: IdentityContext, tool: CatalogEntry, target: Target | None
+) -> dict[str, Any]:
+    """Build the ``POST /policy/evaluate`` body (SPEC-089, FR-S5-021)."""
+    request: dict[str, Any] = {
+        "action": policy_center_action(tool.risk_tier),
+        "subject": identity.subject,
+        "roles": list(identity.roles),
+        "principal_kind": identity.kind,
+        "risk_tier": tool.risk_tier,
+        "tool_name": tool.name,
+    }
+    if identity.agent is not None:
+        request["agent_role"] = identity.agent.agent_id
+    if identity.on_behalf_of:
+        request["on_behalf_of"] = identity.on_behalf_of
+    if target is not None:
+        if target.environment:
+            request["environment"] = target.environment
+        target_payload = {
+            key: value
+            for key, value in (
+                ("project", target.project),
+                ("environment", target.environment),
+                ("cluster", target.cluster),
+            )
+            if value is not None
+        }
+        if target_payload:
+            request["target"] = target_payload
+    return request
+
+
+def _parse_policy_center_decision(payload: Any, *, provider: str) -> PolicyDecision:
+    """Translate a ``policy-decision`` (v2) response into a ``PolicyDecision``.
+
+    ``decision`` maps onto ``outcome`` verbatim (the vocabularies already match);
+    the first ``matched_rule_ids`` entry is the provenance ``matched_rule``. A
+    malformed or unknown response raises, so the caller can fail closed.
+    """
+    if not isinstance(payload, dict):
+        raise PolicyError("policy-center returned a non-object response")
+    outcome = payload.get("decision")
+    if outcome not in _DECISION_OUTCOMES:
+        raise PolicyError(f"policy-center returned an unknown decision: {outcome!r}")
+    matched = payload.get("matched_rule_ids") or []
+    if not isinstance(matched, list):
+        raise PolicyError("policy-center returned a non-list 'matched_rule_ids'")
+    reason = payload.get("reason")
+    return PolicyDecision(
+        outcome=outcome,
+        provider=provider,
+        reason=str(reason) if reason is not None else None,
+        matched_rule=str(matched[0]) if matched else None,
+    )
+
+
+class PolicyCenterPolicy:
+    """A ``policy-center``-backed ``PolicyDecisionProvider`` (FR-S5-020).
+
+    The decision is delegated to the AIOps ``policy-center`` over a single
+    synchronous request/response with a bounded timeout, selected server-side by
+    configuration (FR-S5-022/024, Art. X). It is **fail-closed**: an error,
+    timeout or unreachable endpoint — or a malformed response — never yields
+    ``allow``; the call is denied with a reason (audited), unless a deployment
+    explicitly opted into a bounded ``local-config`` degrade (FR-S5-022). The
+    provider stays a *coarse guard*: platform RBAC remains the source of truth
+    (FR-S5-023, Art. II).
+
+    ``transport`` is injectable so tests drive the provider without a live
+    ``policy-center``; the default performs the HTTP POST.
+    """
+
+    name = "policy-center"
+
+    def __init__(
+        self,
+        *,
+        endpoint: str,
+        token: str | None = None,
+        timeout_seconds: float = 5.0,
+        fallback: PolicyDecisionProvider | None = None,
+        transport: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+    ) -> None:
+        self._endpoint = endpoint
+        self._token = token
+        self._timeout = timeout_seconds
+        self._fallback = fallback
+        self._transport = transport or self._http_post
+
+    def _http_post(self, payload: dict[str, Any]) -> dict[str, Any]:
+        headers = {"Content-Type": "application/json"}
+        if self._token:
+            headers["Authorization"] = f"Bearer {self._token}"
+        request = urllib.request.Request(
+            self._endpoint,
+            data=json.dumps(payload).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=self._timeout) as response:
+            body = response.read().decode("utf-8")
+        return json.loads(body)
+
+    def decide(
+        self,
+        *,
+        identity: IdentityContext,
+        tool: CatalogEntry,
+        target: Target | None,
+    ) -> PolicyDecision:
+        payload = _policy_center_request(identity, tool, target)
+        try:
+            response = self._transport(payload)
+            return _parse_policy_center_decision(response, provider=self.name)
+        except Exception as exc:  # fail-closed: never allow on any failure
+            return self._fail_closed(identity=identity, tool=tool, target=target, error=exc)
+
+    def _fail_closed(
+        self,
+        *,
+        identity: IdentityContext,
+        tool: CatalogEntry,
+        target: Target | None,
+        error: Exception,
+    ) -> PolicyDecision:
+        detail = f"{type(error).__name__}: {error}"
+        if self._fallback is not None:
+            # The opt-in, bounded degrade: only reachable when a deployment
+            # configured it, and the degrade is recorded on the decision so it is
+            # audited each time it fires (FR-S5-022, §8 decision 7).
+            degraded = self._fallback.decide(identity=identity, tool=tool, target=target)
+            return PolicyDecision(
+                outcome=degraded.outcome,
+                provider=f"{self.name}->{degraded.provider}",
+                reason=(
+                    f"policy-center unavailable ({detail}); degraded to "
+                    f"{degraded.provider}: {degraded.reason}"
+                ),
+                matched_rule=degraded.matched_rule,
+            )
+        return PolicyDecision(
+            outcome="deny",
+            provider=self.name,
+            reason=f"policy-center unavailable ({detail}); denying (fail-closed)",
         )
 

@@ -147,7 +147,7 @@ key is an error.
 | `registry` | string | **yes** | — | Registry host, e.g. `quay.io`. |
 | `namespace` | string | **yes** | — | Registry namespace/project, e.g. `luban-ci`. |
 | `name` | string | **yes** | — | Image name, e.g. `luban-ci-mcp`. |
-| `tag` | string | no | `0.2.0` | Base/default image tag. Each environment can override it. |
+| `tag` | string | no | `0.3.0` | Base/default image tag. Each environment can override it. |
 
 The repository reference is `registry/namespace/name` (the `image:` value used in
 manifests, before the per-env tag is applied).

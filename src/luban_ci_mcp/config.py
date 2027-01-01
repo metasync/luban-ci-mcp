@@ -57,6 +57,11 @@ class Settings(BaseSettings):
     oidc_issuer: str | None = None
     oidc_jwks_url: str | None = None
     oidc_audience: str | None = None
+    # The authorization-server URL advertised in the OAuth metadata. Defaults to
+    # `oidc_issuer`; set it when the issuer is not itself a URL (e.g. the AIOps
+    # identity-broker's `luban-identity-broker` string) — the verifier still
+    # matches `oidc_issuer` exactly (FR-S5-040).
+    oidc_issuer_url: str | None = None
     resource_server_url: str | None = None
 
     # --- Paths ---
@@ -65,12 +70,37 @@ class Settings(BaseSettings):
 
     # --- S3.5 run-time authorization (FR-S3.5-030 … FR-S3.5-033) ---
     # Which PolicyDecisionProvider is live. `local-config` evaluates the committed
-    # declarative policy document; `allow-all` is the S0 stub (local development
-    # only). Selected server-side — no handler branches on it (FR-S3.5-032).
-    policy_provider: Literal["allow-all", "local-config"] = "local-config"
+    # declarative policy document; `policy-center` delegates the decision to the
+    # AIOps policy-center (S5, fail-closed); `allow-all` is the S0 stub (local
+    # development only). Selected server-side — no handler branches on it
+    # (FR-S3.5-032, FR-S5-020).
+    policy_provider: Literal["allow-all", "local-config", "policy-center"] = "local-config"
     # The committed, config-referenced policy document. Server-side configuration
-    # only — never caller-supplied (Art. VIII).
+    # only — never caller-supplied (Art. VIII). Required when `local-config` is
+    # live, and when the policy-center degrade is enabled.
     policy_path: Path = Field(default_factory=_default_policy_path)
+
+    # --- S5 policy-center delegation (FR-S5-020 … FR-S5-024) ---
+    # The policy-center `POST /policy/evaluate` endpoint the provider calls. The
+    # credential is a service identity, never caller-supplied (Art. V/VIII).
+    policy_center_endpoint: str | None = None
+    policy_center_token: str | None = None
+    # Bounded timeout on the synchronous decision call (FR-S5-022).
+    policy_center_timeout_seconds: float = Field(default=5.0, gt=0)
+    # Off by default: a policy-center failure denies (fail-closed). When a
+    # deployment opts in, it degrades to `local-config` — bounded and audited
+    # each time it fires (FR-S5-022, §8 decision 7).
+    policy_center_degrade_to_local_config: bool = False
+
+    # --- S5 approval path (FR-S5-030 … FR-S5-034) ---
+    # Which ApprovalProvider holds a `require_approval` call: the self-contained
+    # `in-memory` provider (the default) or the AIOps policy-center (SPEC-089).
+    approval_provider: Literal["in-memory", "policy-center"] = "in-memory"
+    # Base URL of the policy-center approval API; required when the policy-center
+    # approval provider is live.
+    approval_endpoint: str | None = None
+    # How long a pending approval stays grantable before it expires.
+    approval_timeout_seconds: float = Field(default=3600.0, gt=0)
 
     # --- S3.5 per-principal rate limiting (FR-S3.5-040 … FR-S3.5-042) ---
     # Per-(principal, tool) limits applied to write tiers before submit; read-only
@@ -167,6 +197,19 @@ class Settings(BaseSettings):
             raise ValueError(f"tool catalog not found: {self.catalog_path}")
         if self.policy_provider == "local-config" and not self.policy_path.exists():
             raise ValueError(f"policy document not found: {self.policy_path}")
+        if self.policy_provider == "policy-center":
+            if not self.policy_center_endpoint:
+                raise ValueError(
+                    "LUBAN_CI_MCP_POLICY_CENTER_ENDPOINT is required when "
+                    "LUBAN_CI_MCP_POLICY_PROVIDER is 'policy-center'"
+                )
+            if self.policy_center_degrade_to_local_config and not self.policy_path.exists():
+                raise ValueError(f"policy document not found: {self.policy_path}")
+        if self.approval_provider == "policy-center" and not self.approval_endpoint:
+            raise ValueError(
+                "LUBAN_CI_MCP_APPROVAL_ENDPOINT is required when "
+                "LUBAN_CI_MCP_APPROVAL_PROVIDER is 'policy-center'"
+            )
         if self.auth_enabled and not self.schema_dir.exists():
             raise ValueError(
                 f"schema directory not found: {self.schema_dir} "

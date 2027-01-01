@@ -29,6 +29,17 @@ CLUSTER_CREDENTIAL_MARKERS = (
     "load_incluster_config",
 )
 
+# The bridge forwards the caller's token and resolves no policy: it must gain no
+# policy seam and hold no policy-center credential (FR-S5-051/070, Art. V).
+POLICY_SEAM_MARKERS = (
+    "policy_center",
+    "policy-center",
+    "policy_provider",
+    "approval_provider",
+    "policies",
+    "approvals",
+)
+
 
 def test_resolve_token_requires_a_caller_token(monkeypatch) -> None:
     monkeypatch.delenv(bridge.TOKEN_ENV, raising=False)
@@ -50,6 +61,14 @@ def test_bridge_source_references_no_cluster_credential_source() -> None:
     source = Path(bridge.__file__).read_text(encoding="utf-8").lower()
     for marker in CLUSTER_CREDENTIAL_MARKERS:
         assert marker not in source, f"bridge references cluster credentials via {marker!r}"
+
+
+def test_bridge_source_resolves_no_policy_and_holds_no_policy_center_credential() -> None:
+    """FR-S5-051/070: the stdio bridge gains no policy seam and no policy-center
+    credential — it forwards the caller's token and resolves no policy."""
+    source = Path(bridge.__file__).read_text(encoding="utf-8").lower()
+    for marker in POLICY_SEAM_MARKERS:
+        assert marker not in source, f"bridge references the policy seam via {marker!r}"
 
 
 async def test_run_bridge_authenticates_with_only_the_caller_token(

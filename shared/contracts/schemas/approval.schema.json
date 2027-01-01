@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/approval.schema.json",
+  "title": "Luban CI MCP Approval Handle",
+  "description": "The asynchronous approval handle returned when a policy decision is require_approval (FR-S5-030/032). It is deliberately distinct from an Operation: nothing is submitted while pending, and the backing Operation is created only once the approval is granted, so the Article IV Operation lifecycle is unchanged. A repeated call that is already pending returns the same handle, tied to the invocation's idempotency key. The handle is mediated by the configured ApprovalProvider (in-memory self-contained, or the AIOps policy-center).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["approval_id", "status", "tool", "requested_by", "created_at"],
+  "properties": {
+    "approval_id": {
+      "type": "string",
+      "description": "Stable identifier of the approval handle. A repeat of the same invocation returns the same id."
+    },
+    "status": {
+      "type": "string",
+      "enum": ["pending", "approved", "denied", "expired"],
+      "description": "Lifecycle of the approval. Only approved lets the backing submission proceed."
+    },
+    "tool": {
+      "type": "string",
+      "description": "The catalog tool whose invocation is held pending approval."
+    },
+    "target": { "$ref": "#/$defs/Target" },
+    "idempotency_key": {
+      "type": "string",
+      "description": "The invocation's idempotency key the approval is tied to, so a repeat dedupes to the same handle."
+    },
+    "requested_by": {
+      "type": "string",
+      "description": "The requesting principal (agent id or subject) the approval is attributed to (FR-S5-034)."
+    },
+    "on_behalf_of": {
+      "type": "string",
+      "description": "The human principal the requester acts for, when the requester is a delegated agent (FR-S5-041)."
+    },
+    "reason": {
+      "type": "string",
+      "description": "Machine-readable reason: the policy reason while pending, the deciding reason once decided (FR-S5-032/080)."
+    },
+    "approver": {
+      "type": "string",
+      "description": "The principal that decided the approval, when it has been decided (FR-S5-034)."
+    },
+    "policy_matched_rule": {
+      "type": "string",
+      "description": "The policy-center rule that required the approval, when one matched (the policy-center decision provenance, FR-S5-034)."
+    },
+    "created_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the approval handle was created (the call was held)."
+    },
+    "expires_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When a still-pending approval expires, after which it can no longer be granted."
+    },
+    "decided_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the approval was decided (approved/denied), or when it was observed to have expired."
+    }
+  },
+  "$defs": {
+    "Target": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project": { "type": "string" },
+        "environment": { "type": "string", "enum": ["snd", "prd"] },
+        "cluster": { "type": "string" }
+      }
+    }
+  }
+}

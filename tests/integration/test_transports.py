@@ -25,6 +25,7 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 from luban_ci_mcp.config import Settings
 from luban_ci_mcp.contracts import OperationError, Target
 from luban_ci_mcp.operations import MockOperationBackend
+from luban_ci_mcp.policies import LocalConfigPolicy
 from luban_ci_mcp.server import WHOAMI_URI, build_server
 
 
@@ -218,6 +219,27 @@ async def test_unauthenticated_http_call_is_rejected() -> None:
     assert "www-authenticate" in response.headers
 
 
+async def test_registration_descriptor_is_served_and_validates(
+    make_runtime, settings: Settings, validate, schemas: dict[str, dict]
+) -> None:
+    """T-S5-010/011: the broker reads a schema-valid descriptor from the HTTP app.
+
+    The descriptor is published on the same Streamable HTTP app the broker fronts
+    as a standard MCP upstream — there is no second protocol to speak.
+    """
+    server = build_server(settings, runtime=make_runtime())
+
+    async with _http_endpoint(server) as url:
+        base = url.removesuffix("/mcp")
+        async with httpx.AsyncClient() as client:
+            response = await client.get(f"{base}/descriptor")
+
+    assert response.status_code == 200
+    descriptor = response.json()
+    validate(descriptor, schemas["registration-descriptor.schema.json"])
+    assert descriptor["transport"]["type"] == "streamable-http"
+
+
 async def test_read_is_identical_over_both_transports(
     make_runtime, settings: Settings, validate, schemas: dict[str, dict], fake_platform
 ) -> None:
@@ -309,4 +331,54 @@ async def test_submit_over_http_returns_a_schema_valid_operation(
     assert result["accepted"] is True
     assert result["result"]["phase"] == "submitted"
     validate(result["result"], schemas["operation.schema.json"])
+
+
+async def test_a_policy_denial_is_enforced_identically_over_both_transports(
+    make_runtime, settings: Settings, fake_platform
+) -> None:
+    """FR-S5-013/050, AC-S5-006: reaching the server directly (no broker) is
+    equally governed — a policy denial is enforced identically over both
+    transports and nothing is submitted."""
+    platform = fake_platform()
+    policy = LocalConfigPolicy.from_dict(
+        {
+            "policy_version": "test",
+            "default_outcome": "allow",
+            "rules": [{"id": "deny-promote", "outcome": "deny", "match": {"tools": ["promote"]}}],
+        }
+    )
+    server = build_server(settings, runtime=make_runtime(policy=policy, platform=platform))
+    arguments = {"project": "demo", "app_name": "api"}
+
+    async with _in_memory_session(server) as session:
+        over_in_memory = await _call_tool(session, "promote", arguments)
+
+    async with _http_endpoint(server) as url:
+        async with _http_session(url) as session:
+            over_http = await _call_tool(session, "promote", arguments)
+
+    assert over_in_memory == over_http
+    assert over_in_memory["accepted"] is False
+    assert over_in_memory["denied_reason"]
+    assert [call[0] for call in platform.calls].count("create_workflow") == 0
+
+
+async def test_every_exposed_tool_is_a_governed_catalog_capability(
+    make_runtime, settings: Settings
+) -> None:
+    """FR-S5-012/050: the MCP surface exposes the catalog's governed capabilities
+    and nothing else — there is no second, hand-maintained tool list and no hidden
+    capability outside the catalog.
+
+    ``whoami`` is a catalog capability but is served as the ``luban://whoami``
+    resource (not a tool), so it is the one entry the tool list omits.
+    """
+    runtime = make_runtime()
+    server = build_server(settings, runtime=runtime)
+
+    async with _in_memory_session(server) as session:
+        listed = await session.list_tools()
+
+    catalog_names = {entry.name for entry in runtime.catalog.tools}
+    assert {tool.name for tool in listed.tools} == catalog_names - {"whoami"}
 

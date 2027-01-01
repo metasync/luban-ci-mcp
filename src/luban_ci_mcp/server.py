@@ -15,6 +15,7 @@ from starlette.responses import JSONResponse
 from .capabilities import Runtime, build_runtime
 from .config import Settings
 from .contracts import IdentityContext
+from .descriptor import DESCRIPTOR_PATH, build_registration_descriptor
 from .identity import (
     KeycloakTokenVerifier,
     build_identity_context,
@@ -72,7 +73,7 @@ def build_server(settings: Settings, *, runtime: Runtime | None = None) -> MCPSe
             audience=settings.oidc_audience,
         )
         auth_kwargs["auth"] = AuthSettings(
-            issuer_url=settings.oidc_issuer,
+            issuer_url=settings.oidc_issuer_url or settings.oidc_issuer,
             resource_server_url=settings.resource_server_url
             or f"http://{settings.host}:{settings.port}",
             validate_token_resource=False,
@@ -702,5 +703,13 @@ def build_server(settings: Settings, *, runtime: Runtime | None = None) -> MCPSe
     @server.custom_route("/readyz", methods=["GET"])
     async def readyz(request: Request) -> JSONResponse:  # noqa: ARG001
         return JSONResponse({"status": "ready"})
+
+    # -- S5 registration descriptor (FR-S5-010 … FR-S5-012) --------------
+    # The AIOps tool-gateway / mcp-broker reads this to register the server as a
+    # standard MCP upstream, declaratively. Like the health routes it carries no
+    # caller data, so it is public — the broker has no token yet when it reads it.
+    @server.custom_route(DESCRIPTOR_PATH, methods=["GET"])
+    async def descriptor(request: Request) -> JSONResponse:  # noqa: ARG001
+        return JSONResponse(build_registration_descriptor(settings, runtime.catalog))
 
     return server

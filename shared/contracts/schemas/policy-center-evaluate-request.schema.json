@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://metasync.github.io/luban-aiops/schemas/policy-center-evaluate-request.schema.json",
+  "title": "Policy Center Evaluate Request (v1)",
+  "description": "Request body for POST /policy/evaluate — the run-time decision API the AIOps policy-center exposes (SPEC-089). luban-ci-mcp's policy-center-backed PolicyDecisionProvider builds this from the caller identity, the catalog tool and the resolved target (FR-S5-020/021). The evaluated action uses a namespaced vocabulary derived from the tool's risk tier (read_only -> luban-ci:read, mutating_* -> luban-ci:mutate, destructive -> luban-ci:destroy); the specific tool rides the optional tool_name. The response is a policy-decision (policy-decision.schema.json).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["action", "subject", "roles"],
+  "properties": {
+    "action": {
+      "type": "string",
+      "description": "The namespaced action to evaluate, e.g. luban-ci:read | luban-ci:mutate | luban-ci:destroy."
+    },
+    "subject": {
+      "type": "string",
+      "description": "The principal subject the decision applies to."
+    },
+    "roles": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "The roles the principal holds, matched against a rule's roles_any."
+    },
+    "principal_kind": {
+      "type": "string",
+      "enum": ["human", "agent", "service"],
+      "description": "The kind of caller. Informational; authorization is role-based."
+    },
+    "agent_role": {
+      "type": "string",
+      "description": "The agent identity the caller presents when it is an agent — the SPEC-073 role name (diagnostician/orchestrator/executor) where the caller's identity model has one, otherwise its agent identifier (luban-ci-mcp sends its agent_id, e.g. agent:<name>). Matched as-given against a rule's optional agent_roles_any axis."
+    },
+    "on_behalf_of": {
+      "type": "string",
+      "description": "The human principal a delegated agent acts for, when present."
+    },
+    "environment": {
+      "type": "string",
+      "enum": ["snd", "prd"],
+      "description": "The effective environment of the call (a prod-tier tool is pinned to prd)."
+    },
+    "risk_tier": {
+      "type": "string",
+      "enum": ["read_only", "mutating_snd", "mutating_infra", "mutating_prod", "destructive"],
+      "description": "The catalog risk tier of the tool, for policy rules that key on it."
+    },
+    "tool_name": {
+      "type": "string",
+      "description": "The specific catalog tool being invoked, when the policy distinguishes tools."
+    },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "project": { "type": "string" },
+        "environment": { "type": "string", "enum": ["snd", "prd"] },
+        "cluster": { "type": "string" }
+      }
+    },
+    "request": {
+      "type": "object",
+      "description": "Optional extra request context (e.g. a tool-arguments digest). Never carries secret values."
+    }
+  }
+}

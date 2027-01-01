@@ -21,6 +21,10 @@ RiskTier = Literal[
 OperationPhase = Literal["submitted", "running", "succeeded", "failed", "partial", "cancelled"]
 StepPhase = Literal["pending", "running", "succeeded", "failed", "skipped"]
 DecisionOutcome = Literal["allow", "deny", "require_approval"]
+# The approval handle's lifecycle (FR-S5-032). Only ``approved`` lets the
+# backing submission proceed; ``denied``/``expired`` deny the call and
+# ``pending`` holds it — nothing is submitted before a grant.
+ApprovalStatus = Literal["pending", "approved", "denied", "expired"]
 
 
 def utcnow() -> datetime:
@@ -119,8 +123,19 @@ class AuditEvent(_Model):
     risk_tier: RiskTier | None = None
     decision: Decision
     operation_id: str | None = None
+    # The approval handle an invocation is held behind, when policy required one
+    # (FR-S5-034). It is set while pending and on the terminal event once the
+    # approval is granted/denied/expired, so the approval is traceable.
+    approval_id: str | None = None
     result_status: Literal[
-        "accepted", "denied", "rate_limited", "succeeded", "failed", "partial", "error"
+        "accepted",
+        "denied",
+        "rate_limited",
+        "approval_pending",
+        "succeeded",
+        "failed",
+        "partial",
+        "error",
     ] | None = None
     # The effective reason a call was denied, when it was (FR-S3.5-060/070). The
     # policy reason lives on ``decision``; this records tier/rate-limit/authz
@@ -131,11 +146,36 @@ class AuditEvent(_Model):
     trace_id: str | None = None
 
 
+class Approval(_Model):
+    """The asynchronous approval handle (FR-S5-030/032).
+
+    Deliberately distinct from ``Operation``: it carries no operation phase, so
+    the Article IV ``Operation`` lifecycle is unchanged. The backing submission
+    is created only once ``status`` is ``approved``; a repeat of the same
+    invocation returns the same handle, tied to its idempotency key.
+    """
+
+    approval_id: str
+    status: ApprovalStatus
+    tool: str
+    target: Target | None = None
+    idempotency_key: str | None = None
+    requested_by: str
+    on_behalf_of: str | None = None
+    reason: str | None = None
+    approver: str | None = None
+    policy_matched_rule: str | None = None
+    created_at: datetime
+    expires_at: datetime | None = None
+    decided_at: datetime | None = None
+
+
 class ToolInvocationResult(_Model):
     """Immediate result returned to the MCP client (envelope subset)."""
 
     accepted: bool
     result: dict[str, Any] | None = None
+    approval: Approval | None = None
     denied_reason: str | None = None
 
 

@@ -148,33 +148,66 @@ def _scopes(claims: dict[str, Any]) -> list[str]:
     return []
 
 
+def _actor_id(claims: dict[str, Any]) -> str | None:
+    """The RFC 8693 ``act`` (delegated acting party) identity, if any (FR-S5-040).
+
+    A call the AIOps identity-broker fronts for an agent arrives as a **delegated
+    token**: the human is the token ``sub`` and the acting agent/service is the
+    ``act.sub`` (the broker mints ``actor={"sub": <client_id>}``). Reading ``act``
+    is what makes the agent a distinct principal and lets the human it acts for
+    ride ``on_behalf_of`` (FR-S5-040/041). Absent on a direct portal token.
+    """
+    act = claims.get("act")
+    if isinstance(act, dict):
+        subject = act.get("sub")
+        if subject:
+            return str(subject)
+    return None
+
+
 def build_identity_context(access_token: AccessToken, settings: Settings) -> IdentityContext:
     """Normalize an ``AccessToken`` into an identity context (FR-S0-032)."""
     claims: dict[str, Any] = access_token.claims or {}
+    actor = _actor_id(claims)
 
     kind: PrincipalKind = claims.get("luban_principal_kind") or _infer_kind(access_token, claims)
 
     agent: AgentIdentity | None = None
     if kind in (_AGENT, _SERVICE):
-        agent_id = claims.get("agent_id") or f"agent:{access_token.client_id or access_token.subject}"
+        # The distinct per-agent identity (FR-S5-040): an explicit ``agent_id``
+        # claim, else the delegated actor (``act.sub``, the AIOps identity-broker's
+        # agent/service), else the token's own client identity. Never a shared
+        # broad credential — each agent keys on its own ``agent:<name>``.
+        agent_id = claims.get("agent_id") or (
+            f"agent:{actor or access_token.client_id or access_token.subject}"
+        )
         agent = AgentIdentity(
             agent_id=agent_id,
             name=claims.get("agent_name"),
             owner=claims.get("agent_owner"),
         )
 
+    # The human an agent acts for (FR-S5-041): an explicit ``luban_on_behalf_of``
+    # claim, else — on a delegated token — the token subject, which the AIOps
+    # identity-broker sets to the human the agent acts on behalf of.
+    on_behalf_of = claims.get("luban_on_behalf_of") or (
+        str(access_token.subject) if actor else None
+    )
+
     return IdentityContext(
         subject=str(access_token.subject),
         kind=kind,
-        display_name=claims.get("preferred_username") or claims.get("name"),
+        display_name=(
+            claims.get("preferred_username") or claims.get("username") or claims.get("name")
+        ),
         auth_method="oidc" if kind == _HUMAN else "client_credentials",
         groups=list(claims.get("groups") or []),
-        roles=list(claims.get("luban_roles") or []),
+        roles=list(claims.get("luban_roles") or claims.get("roles") or []),
         agent=agent,
         tenant_grants=list(claims.get("luban_tenants") or settings.default_tenants),
         environments=list(claims.get("luban_environments") or settings.default_environments),
         clusters=list(claims.get("luban_clusters") or settings.default_clusters),
-        on_behalf_of=claims.get("luban_on_behalf_of"),
+        on_behalf_of=on_behalf_of,
     )
 
 
@@ -182,9 +215,11 @@ def _infer_kind(access_token: AccessToken, claims: dict[str, Any]) -> PrincipalK
     """Default classification when no explicit principal-kind claim is present.
 
     A token that carries a client identity but no user markers is treated as an
-    agent/service; anything else is treated as a human.
+    agent/service; anything else is treated as a human. A **delegated** token
+    (RFC 8693 ``act``) is always an agent — even though it carries the human's
+    ``groups``/``email``, the acting party is the ``act.sub`` service (FR-S5-040).
     """
-    if claims.get("agent_id"):
+    if claims.get("agent_id") or _actor_id(claims):
         return _AGENT
     has_client = bool(access_token.client_id)
     has_user_markers = bool(claims.get("groups") or claims.get("email"))

@@ -112,7 +112,7 @@ and recorded on the audit event (with `result_status`):
 |---|---|---|
 | No `prd` environment grant | `denied` | tier enforcement pins the environment to `prd`, then the coarse environment-grant check denies it (FR-S3.5-012/020). |
 | Policy `deny` | `denied` | the matched policy rule denied the call (FR-S3.5-030/031). |
-| Policy `require_approval` | `denied` | surfaced as a denial-with-reason until an approval path exists (S5). |
+| Policy `require_approval` | `approval_pending` | the call is **held** behind an `Approval` handle and submits nothing until granted; a denial/expiry of that handle is then `denied` (S5, FR-S5-030/032). |
 | `destructive`-tier, not explicitly allowed | `denied` | fail-closed tier (FR-S3.5-020). |
 | Rate limit exceeded | `rate_limited` | per-principal, per-tool write limit (FR-S3.5-040). |
 | Missing attribution | `error` (`scope_violation`) | the principal has no `requested-by`; refused rather than submitted anonymously (FR-S3.5-051). |

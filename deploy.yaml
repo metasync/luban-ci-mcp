@@ -16,7 +16,7 @@ image:
   registry: quay.io
   namespace: luban-ci
   name: luban-ci-mcp
-  tag: "0.2.0"
+  tag: "0.3.0"
 
 gitops:
   repo: https://github.com/metasync/luban-ci-mcp-gitops.git
@@ -41,12 +41,16 @@ app_config:
   # namespace that holds the WorkflowTemplates (FR-S2-010/013/015).
   LUBAN_CI_MCP_OPERATION_BACKEND: argo
   LUBAN_CI_MCP_WORKFLOW_SUBMIT_NAMESPACE: luban-ci
+  # S4/S5: the `luban-config` registry key must match the target platform's
+  # ConfigMap. The default is the S4-reshaped `cluster_registry`; if the target
+  # `luban-config` still carries the legacy key, uncomment and point at it.
+  # LUBAN_CI_MCP_CLUSTER_REGISTRY_KEY: cluster_map
 
 environments:
   snd:
     namespace: snd-luban-ci-mcp
     host: snd-luban-ci-mcp.apps.k8s.orb.local
-    tag: "0.2.0"
+    tag: "0.3.0"
     replicas: 1
     app_config:
       LUBAN_CI_MCP_OTEL_SERVICE_NAME: luban-ci-mcp-snd
@@ -64,7 +68,7 @@ environments:
   prd:
     namespace: prd-luban-ci-mcp
     host: luban-ci-mcp.apps.metasync.cc
-    tag: "0.2.0"
+    tag: "0.3.0"
     replicas: 2
     app_config:
       LUBAN_CI_MCP_OTEL_SERVICE_NAME: luban-ci-mcp-prd

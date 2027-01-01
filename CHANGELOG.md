@@ -5,7 +5,104 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## \[Unreleased]
+## \[0.3.0] - 2027-01-01
+
+Stage S5 (AIOps integration) is **verified**: the broker-registration,
+policy-delegation, approval-path, agent-identity, governance-invariant,
+configuration, acceptance and documentation milestones (M1–M8) have landed — M2/M3
+**contract-first**, ahead of the AIOps `policy-center` service — and the deployed
+service and `luban-ci-mcp` have passed both a **joint live acceptance** and a
+**fresh, independent live acceptance** against the deployed `policy-center`
+(v0.71.0) and identity-broker (all legs green).
+
+### Added
+
+- **Registration descriptor** (S5 M1): the server publishes a machine-readable
+  registration descriptor at `/descriptor` — transport URL, auth scheme, catalog
+  version/digest and health paths — **derived from the tool catalog +
+  configuration**, so the AIOps tool-gateway / mcp-broker registers the server as
+  a **standard MCP upstream** declaratively, with no bespoke protocol and no
+  embedded broker client. `catalog.digest` pins the exact served catalog (the
+  single source of truth); no second tool list is introduced (FR-S5-010…012).
+- **`policy-center` policy provider** (S5 M2): a `policy-center`-backed
+  `PolicyDecisionProvider`, selectable server-side by configuration
+  (`policy_provider: policy-center`), delegates the run-time decision to the AIOps
+  `policy-center` over a single synchronous `POST /policy/evaluate`. It is
+  **fail-closed** — an error/timeout/unreachable service denies and submits
+  nothing, never `allow` — with an opt-in, bounded, audited degrade to
+  `local-config`; the provider name and matched rule ride the audit trail. The
+  decision contract, the provider seam and the single `Runtime.call()` pipeline
+  are unchanged (FR-S5-020…024).
+- **Real approval path** (S5 M3): `require_approval` now returns a distinct,
+  versioned **`Approval`** handle (`pending | approved | denied | expired`) and
+  submits **nothing** until it is granted, managed by a selectable
+  `ApprovalProvider` — the self-contained `in-memory` provider by default, or the
+  AIOps `policy-center` approval API. On grant the (idempotent) `Operation` is
+  submitted; on denial/expiry the call is denied and audited; a repeated pending
+  call returns the same handle. Modeling approval as its own handle keeps the
+  Article IV `Operation` lifecycle unchanged (FR-S5-030…034).
+- **Agent identity & attribution** (S5 M4): identity resolution now reads the
+  AIOps identity-broker's **delegated** token (RFC 8693): the acting
+  agent/service is the `act.sub` — normalised to a distinct `agent:<name>`
+  principal (`kind: agent`) — and the human it acts for is the token `sub`,
+  carried as `on_behalf_of` and stamped on the workflow labels
+  (`luban.io/requested-by`, `luban.io/on-behalf-of`) and the audit event. A
+  delegated token would otherwise mis-resolve as the human (it carries the
+  human's `groups`/`roles`); reading `act` keeps the agent a distinct, audited
+  principal with no shared agent credential. An explicit `luban_on_behalf_of`
+  claim still wins. Per-principal rate limiting and independent revocation are
+  inherited unchanged from S3.5 (FR-S5-040…042).
+- **Governance invariants verified** (S5 M5): the AIOps integration adds no new
+  capability or credential. One governed surface holds — the MCP tool list is the
+  catalog's (no second, hand-maintained list) and a policy denial is enforced
+  identically whether the server is reached directly or proxied, so direct access
+  confers nothing extra. The stdio bridge gains no policy seam and holds no
+  policy-center credential (it forwards the caller's token and resolves no
+  policy). Every invocation still emits exactly one audit event and one span, and
+  a delegated `policy-center` decision — including a fail-closed degradation —
+  carries its provider, matched rule and machine-readable reason
+  (FR-S5-013/050/051/070/080).
+- **S5 configuration seam closed** (S5 M6): every S5 setting (policy provider,
+  policy-center endpoint/auth/timeout, opt-in degrade, approval
+  provider/endpoint/timeout) is environment-driven under `LUBAN_CI_MCP_*` with
+  safe, offline defaults — selecting `policy-center` without an endpoint fails
+  fast rather than falling back to a built-in URL, so nothing is hardcoded; the
+  descriptor stays derived from configuration + catalog. Also documents the S4
+  registry-key seam the S5 live acceptance surfaced: a deployment reading a
+  `luban-config` that still carries the legacy `cluster_map` key sets
+  `LUBAN_CI_MCP_CLUSTER_REGISTRY_KEY=cluster_map` (FR-S5-061).
+- **S5 contracts**: versioned JSON Schemas for the `Approval` handle, the
+  policy-center evaluate request, the vendored `policy-decision` v2, and the
+  MCP-upstream **registration descriptor**, with contract tests guarding drift
+  (FR-S5-060).
+- **New settings**: `policy_center_endpoint` / `policy_center_token` /
+  `policy_center_timeout_seconds` / `policy_center_degrade_to_local_config`,
+  `approval_provider` / `approval_endpoint` / `approval_timeout_seconds`, and
+  `oidc_issuer_url` (the authorization-server URL advertised in the OAuth
+  metadata when the issuer is not itself a URL — e.g. the AIOps identity-broker's
+  `luban-identity-broker` string) — all environment-driven under `LUBAN_CI_MCP_*`
+  with safe defaults; no endpoint or credential is hardcoded (FR-S5-040/061).
+- **Fail-closed `policy-center` approval provider**: the provider normalizes
+  transport, malformed-JSON and schema-mismatch failures to `ApprovalError` on
+  **both** the create and the lookup paths, so an unreachable `policy-center`
+  yields a clean, audited denial — nothing submitted — rather than an unhandled
+  error (FR-S5-030/031).
+- **Roles-claim fallback**: identity resolution now accepts the AIOps
+  identity-broker's standard `roles` claim when the `luban_roles` claim is absent,
+  so `policy-center`'s canonical roles (`platform-admin | approver | operator |
+  developer`) reach the decision request (SPEC-089 R-4/R-5).
+- **S5 documentation** (S5 M8): a [broker-registration guide](docs/guides/register-with-aiops-broker.md)
+  (register the server behind the AIOps tool-gateway / mcp-broker from its
+  descriptor) and an [approval-flow reference](docs/reference/approval-flow.md);
+  the [policy provider reference](docs/reference/policy-provider.md) now spells
+  out the `policy-center` decision mapping (FR-S5-090).
+
+> The AIOps-side `policy-center` service (decision + approval APIs) is specified
+> by **`luban-aiops` SPEC-089** and is now built and deployed; the two have passed
+> **joint live acceptance** and a **fresh, independent live acceptance** (S5 M7 —
+> all legs green). See the [S5 stage spec](docs/spec/stages/s5-aiops-integration/spec.md),
+> the [policy provider reference](docs/reference/policy-provider.md) and the
+> [approval flow reference](docs/reference/approval-flow.md).
 
 ## \[0.2.0] - 2026-12-22
 
