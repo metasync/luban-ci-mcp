@@ -195,6 +195,28 @@ def test_environment_digest_is_pinned_in_its_overlay(tmp_path: Path) -> None:
     assert "newTag: 1.2.3" in files["overlays/snd/kustomization.yaml"]
 
 
+def test_secret_ref_renders_an_optional_envfrom_secretref(tmp_path: Path) -> None:
+    """FR-S8-031: an env's out-of-band Secret is injected as env vars; the
+    Secret itself never leaves the cluster (no value in the rendered tree)."""
+    data = _base_config()
+    data["environments"]["snd"]["secret_ref"] = "demo-secret"
+    config = load_config(str(_write_config(tmp_path, data)))
+
+    files = {file.path: file.content for file in render(config)}
+    snd_overlay = files["overlays/snd/kustomization.yaml"]
+    assert "secretRef" in snd_overlay
+    assert "name: demo-secret" in snd_overlay
+    assert "optional: true" in snd_overlay
+
+    # An env without a secret_ref renders no secretRef patch.
+    assert "secretRef" not in files["overlays/prd/kustomization.yaml"]
+
+
+def test_repo_deploy_yaml_hands_the_provider_credential_via_a_secret_ref() -> None:
+    config = load_config(str(CONFIG_PATH))
+    assert config.environments["snd"].secret_ref == "luban-ci-mcp-policy-center"
+
+
 def test_tag_is_used_when_no_digest_is_configured(tmp_path: Path) -> None:
     config = load_config(str(_write_config(tmp_path, _base_config())))
     files = {file.path: file.content for file in render(config)}

@@ -87,6 +87,13 @@ class Environment(BaseModel):
     # naming it here renders those two env-scoped grants. Unset for any
     # environment that authenticates real principals (e.g. prd).
     impersonate_caller: str | None = None
+    # The name of a pre-existing Secret in this environment's namespace whose
+    # keys are injected into the server as environment variables (an optional
+    # `envFrom` secretRef). It carries the service credential the policy-center
+    # approval/policy provider presents (FR-S8-031/050) without that secret ever
+    # landing in the ConfigMap or in Git. The Secret is created out-of-band and
+    # is never rendered by this deployer.
+    secret_ref: str | None = None
 
     @field_validator("digest")
     @classmethod

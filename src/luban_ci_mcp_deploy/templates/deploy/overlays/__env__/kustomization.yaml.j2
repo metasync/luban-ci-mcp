@@ -50,6 +50,22 @@ patches:
       - op: replace
         path: /roleRef/name
         value: {{ app }}-read-{{ env_name }}
+{% if env.secret_ref %}
+  # Inject the environment's out-of-band Secret as env vars (envFrom secretRef,
+  # optional). It carries the policy-center service credential (FR-S8-031) —
+  # never rendered into the ConfigMap or Git. Optional, so an absent Secret
+  # leaves the provider fail-closed instead of blocking the rollout.
+  - target:
+      kind: Deployment
+      name: {{ app }}-server
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/envFrom/-
+        value:
+          secretRef:
+            name: {{ env.secret_ref }}
+            optional: true
+{% endif %}
 
 # Kustomize pins the image here so promotion references immutable bits: a digest
 # captured from the pushed artifact (FR-S8-021) when set, else a tag.

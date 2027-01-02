@@ -172,6 +172,7 @@ manifests, before the per-env digest/tag is applied).
 | `digest` | string | no | — | Immutable digest (`sha256:` + 64 hex) for this environment; wins over `image.digest`, and the tag. Promotion pins the exact bits the gate verified. |
 | `replicas` | int | no | `1` | Replica count (must be ≥ 1). |
 | `app_config` | map<string,string> | no | `{}` | ConfigMap entries merged **over** the base `app_config` for this env. |
+| `secret_ref` | string | no | — | Name of a **pre-existing** Secret in the namespace whose keys are injected into the server as env vars (an optional `envFrom` secretRef). Carries out-of-band service credentials — e.g. the policy-center token (FR-S8-031) — so they never land in the ConfigMap or Git. The Secret is created separately and is never rendered. |
 | `sync` | mapping | no | see below | ArgoCD sync policy for this env. |
 
 ### `environments.<env>.sync`

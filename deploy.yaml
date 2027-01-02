@@ -18,8 +18,8 @@ image:
   registry: quay.io
   namespace: luban-ci
   name: luban-ci-mcp
-  tag: "0.5.0"
-  digest: sha256:b986e2155cb682ea8c74bc3290b96c04085abb22616755557ec16098affe85dd
+  tag: "0.6.0"
+  digest: sha256:fc59419e12c980d570b3262393af0cb40053526a2ca0ef304366c2de730a5189
 
 gitops:
   repo: https://github.com/metasync/luban-ci-mcp-gitops.git
@@ -53,19 +53,22 @@ environments:
   snd:
     namespace: snd-luban-ci-mcp
     host: snd-luban-ci-mcp.apps.k8s.orb.local
-    tag: "0.5.0"
-    digest: sha256:b986e2155cb682ea8c74bc3290b96c04085abb22616755557ec16098affe85dd
-    replicas: 1
+    tag: "0.6.0"
+    digest: sha256:fc59419e12c980d570b3262393af0cb40053526a2ca0ef304366c2de730a5189
+    replicas: 2
     app_config:
       LUBAN_CI_MCP_OTEL_SERVICE_NAME: luban-ci-mcp-snd
-      # S8 (FR-S8-030/031): the shared rate-limit store and the policy-center
-      # approval provider are what the M5 acceptance proves at >1 replica (a burst
-      # denied at the limit across pods; a pending approval visible across pods).
-      # Enable them here alongside a Redis instance in this cluster:
-      #   LUBAN_CI_MCP_RATE_LIMIT_STORE: redis
-      #   LUBAN_CI_MCP_RATE_LIMIT_REDIS_URL: redis://<redis-host>:6379/0
-      #   LUBAN_CI_MCP_APPROVAL_PROVIDER: policy-center
-      #   LUBAN_CI_MCP_APPROVAL_ENDPOINT: http://<policy-center-host>:8080
+      # S8 (FR-S8-030/031): at >1 replica the Art. VIII guards are shared/
+      # externalized — the rate limiter consults a shared Redis store (a caller's
+      # limit is not multiplied by the replica count; fail-closed on outage) and
+      # approvals are held by the policy-center provider (durable and visible
+      # across replicas; fail-closed on outage). This is the M5 acceptance
+      # configuration; `acceptance/snd-redis.yaml` stands up the sandbox Redis and
+      # `acceptance/snd-policy-center-netpol.yaml` admits policy-center ingress.
+      LUBAN_CI_MCP_RATE_LIMIT_STORE: redis
+      LUBAN_CI_MCP_RATE_LIMIT_REDIS_URL: redis://redis.snd-luban-ci-mcp.svc.cluster.local:6379/0
+      LUBAN_CI_MCP_APPROVAL_PROVIDER: policy-center
+      LUBAN_CI_MCP_APPROVAL_ENDPOINT: http://policy-center.dev-luban-aiops.svc.cluster.local:8000
       # Sandbox only: authentication is disabled here, so the local development
       # identity needs explicit grants to exercise the write surface (S2/S3 M9
       # acceptance). `platform:admin` gates the S3 bootstrap write. Not set for prd.
@@ -83,6 +86,9 @@ environments:
     # RBAC) is what lets any per-cluster call resolve here (register-cluster.md
     # §5). Omitted for prd, which authenticates real Keycloak principals.
     impersonate_caller: local-dev
+    # The policy-center service credential, created out-of-band in the snd
+    # namespace (never in Git); its keys are injected as env vars (FR-S8-031).
+    secret_ref: luban-ci-mcp-policy-center
     sync:
       automated: true
       prune: true
@@ -90,8 +96,8 @@ environments:
   prd:
     namespace: prd-luban-ci-mcp
     host: luban-ci-mcp.apps.metasync.cc
-    tag: "0.5.0"
-    digest: sha256:b986e2155cb682ea8c74bc3290b96c04085abb22616755557ec16098affe85dd
+    tag: "0.6.0"
+    digest: sha256:fc59419e12c980d570b3262393af0cb40053526a2ca0ef304366c2de730a5189
     replicas: 2
     app_config:
       LUBAN_CI_MCP_OTEL_SERVICE_NAME: luban-ci-mcp-prd
@@ -106,5 +112,8 @@ environments:
       LUBAN_CI_MCP_RATE_LIMIT_REDIS_URL: redis://luban-ci-redis.luban-ci.svc.cluster.local:6379/0
       LUBAN_CI_MCP_APPROVAL_PROVIDER: policy-center
       LUBAN_CI_MCP_APPROVAL_ENDPOINT: http://policy-center.luban-aiops.svc.cluster.local:8080
+    # The policy-center service credential (created out-of-band), injected as env
+    # vars; a placeholder name to reconcile with the platform (FR-S8-031).
+    secret_ref: luban-ci-mcp-policy-center
     sync:
       automated: false
