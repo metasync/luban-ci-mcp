@@ -17,7 +17,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: server
-          image: {{ image_repository }}:{{ image.tag }}
+          image: {{ image_repository }}{{ '@' + image.digest if image.digest else ':' + image.tag }}
           imagePullPolicy: IfNotPresent
           args: ["serve", "--transport", "streamable-http", "--host", "0.0.0.0", "--port", "8000"]
           ports:

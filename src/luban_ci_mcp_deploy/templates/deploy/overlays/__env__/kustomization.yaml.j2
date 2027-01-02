@@ -51,12 +51,16 @@ patches:
         path: /roleRef/name
         value: {{ app }}-read-{{ env_name }}
 
-# Kustomize rewrites the image tag here so CI/CD can promote by editing a single
-# overlay (kustomize edit set image ...).
+# Kustomize pins the image here so promotion references immutable bits: a digest
+# captured from the pushed artifact (FR-S8-021) when set, else a tag.
 replicas:
   - name: {{ app }}-server
     count: {{ env.replicas }}
 
 images:
   - name: {{ image_repository }}
+{% if env.digest %}
+    digest: {{ env.digest }}
+{% else %}
     newTag: {{ env.tag }}
+{% endif %}

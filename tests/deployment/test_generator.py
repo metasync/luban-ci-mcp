@@ -151,6 +151,49 @@ def test_base_configmap_keys_are_sorted() -> None:
     assert keys == sorted(keys)
 
 
+# --- S8: immutable digest deploys (FR-S8-020/021/022) ------------------------
+
+
+def test_repo_deploy_yaml_pins_a_digest_for_every_environment() -> None:
+    config = load_config(str(CONFIG_PATH))
+    assert config.image.digest is not None
+    for environment in config.environments.values():
+        assert environment.digest == config.image.digest
+
+    files = {file.path: file.content for file in render(config)}
+    assert f"{config.image.repository}@{config.image.digest}" in files["base/deployment.yaml"]
+    for env_name in config.environments:
+        overlay = files[f"overlays/{env_name}/kustomization.yaml"]
+        assert f"digest: {config.image.digest}" in overlay
+        assert "newTag" not in overlay  # no mutable-tag path remains
+
+
+def test_environment_digest_is_pinned_in_its_overlay(tmp_path: Path) -> None:
+    data = _base_config()
+    digest = "sha256:" + "a" * 64
+    data["environments"]["prd"]["digest"] = digest
+    config = load_config(str(_write_config(tmp_path, data)))
+
+    files = {file.path: file.content for file in render(config)}
+    assert f"digest: {digest}" in files["overlays/prd/kustomization.yaml"]
+    # snd carries no digest, so it keeps the tag path (safe default, FR-S8-050).
+    assert "newTag: 1.2.3" in files["overlays/snd/kustomization.yaml"]
+
+
+def test_tag_is_used_when_no_digest_is_configured(tmp_path: Path) -> None:
+    config = load_config(str(_write_config(tmp_path, _base_config())))
+    files = {file.path: file.content for file in render(config)}
+    assert "image: harbor.example/demo/demo-app:1.2.3" in files["base/deployment.yaml"]
+    assert "newTag: 1.2.3" in files["overlays/snd/kustomization.yaml"]
+
+
+def test_invalid_digest_fails_closed(tmp_path: Path) -> None:
+    data = _base_config()
+    data["image"]["digest"] = "sha256:nothex"
+    with pytest.raises(ConfigError):
+        load_config(str(_write_config(tmp_path, data)))
+
+
 # --- init: existence guard and --force ---------------------------------------
 
 

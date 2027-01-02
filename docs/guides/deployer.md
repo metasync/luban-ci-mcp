@@ -104,15 +104,16 @@ deploy/
 │   ├── snd/
 │   │   ├── namespace.yaml      # Namespace <env>.namespace
 │   │   ├── configmap.yaml      # env app_config, merged over the base ConfigMap
-│   │   └── kustomization.yaml  # namespace, image tag, replicas, hostname
+│   │   └── kustomization.yaml  # namespace, image (digest/tag), replicas, hostname
 │   └── prd/ …                  # same per env
 └── argocd/
     ├── snd-<app>.yaml          # Application → overlays/snd (auto-sync when configured)
     └── prd-<app>.yaml          # Application → overlays/prd (manual by default)
 ```
 
-Per env, the overlay sets the **namespace**, the **image tag**, the **replica
-count**, and the **HTTPRoute hostname**, and merges the env `app_config` over the
+Per env, the overlay sets the **namespace**, the **image** (an immutable
+**digest** when one is pinned, else a tag), the **replica count**, and the
+**HTTPRoute hostname**, and merges the env `app_config` over the
 base ConfigMap. It also **renames the cluster-scoped read RBAC to
 `<app>-read-<env>`** — both the `ClusterRole` and its `ClusterRoleBinding`, with
 the binding's `roleRef` repointed at the renamed role. The name in `base/` is
@@ -148,9 +149,10 @@ key is an error.
 | `namespace` | string | **yes** | — | Registry namespace/project, e.g. `luban-ci`. |
 | `name` | string | **yes** | — | Image name, e.g. `luban-ci-mcp`. |
 | `tag` | string | no | `0.3.0` | Base/default image tag. Each environment can override it. |
+| `digest` | string | no | — | Immutable digest (`sha256:` + 64 hex), captured from the pushed artifact (e.g. `make push-quay` prints it). When set, the render pins `repo@sha256:…` and the tag is unused. |
 
 The repository reference is `registry/namespace/name` (the `image:` value used in
-manifests, before the per-env tag is applied).
+manifests, before the per-env digest/tag is applied).
 
 ### `gitops`
 
@@ -167,6 +169,7 @@ manifests, before the per-env tag is applied).
 | `namespace` | string | **yes** | — | Target Kubernetes namespace (e.g. `snd-luban-ci-mcp`). |
 | `host` | string | **yes** | — | Public hostname for the Gateway API `HTTPRoute`. |
 | `tag` | string | **yes** | — | Image tag deployed to this environment (wins over `image.tag`). |
+| `digest` | string | no | — | Immutable digest (`sha256:` + 64 hex) for this environment; wins over `image.digest`, and the tag. Promotion pins the exact bits the gate verified. |
 | `replicas` | int | no | `1` | Replica count (must be ≥ 1). |
 | `app_config` | map<string,string> | no | `{}` | ConfigMap entries merged **over** the base `app_config` for this env. |
 | `sync` | mapping | no | see below | ArgoCD sync policy for this env. |
@@ -185,6 +188,9 @@ manifests, before the per-env tag is applied).
   merged over it **per key** (env wins).
 - `image.tag` is the base tag; `environments.<env>.tag` is applied per env by the
   overlay's `images` transformer (env wins).
+- `digest` (at either level) pins `repo@sha256:…` via the overlay's `images`
+  transformer and wins over any tag; when no digest is set the env falls back to
+  its tag.
 - `environments.<env>.replicas` overrides the base replica count.
 - `gitops.revision` must have an entry for every defined environment.
 
@@ -197,6 +203,7 @@ The loader rejects, with a clear message:
 - missing required keys (`app`; `image.registry`/`namespace`/`name`;
   `gitops.repo`/`revision`; each environment's `namespace`/`host`/`tag`);
 - `environments.<env>.replicas` `< 1`;
+- a `digest` (at either level) that is not `sha256:` + 64 hex;
 - zero environments;
 - `gitops.revision` missing an environment.
 

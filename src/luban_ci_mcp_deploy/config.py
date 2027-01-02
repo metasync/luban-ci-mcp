@@ -7,12 +7,23 @@ required keys, bad types, or zero environments all raise ``ConfigError``.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 DEFAULT_CONFIG_FILENAME = "deploy.yaml"
+
+# An image digest as the registry reports it (FR-S8-022): the immutable pin a
+# promotion references instead of a movable tag.
+_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+def _check_digest(value: str | None) -> str | None:
+    if value is not None and not _DIGEST_RE.match(value):
+        raise ValueError("digest must be 'sha256:' followed by 64 lowercase hex digits")
+    return value
 
 
 class ConfigError(Exception):
@@ -26,6 +37,14 @@ class Image(BaseModel):
     namespace: str
     name: str
     tag: str = "0.2.0"
+    # S8: the immutable digest captured from the pushed artifact (FR-S8-020/022).
+    # When set, the render pins `repo@sha256:…` and the tag is not used.
+    digest: str | None = None
+
+    @field_validator("digest")
+    @classmethod
+    def _valid_digest(cls, value: str | None) -> str | None:
+        return _check_digest(value)
 
     @property
     def repository(self) -> str:
@@ -54,6 +73,10 @@ class Environment(BaseModel):
     namespace: str
     host: str
     tag: str
+    # S8: this environment's immutable digest, captured from the pushed artifact
+    # (FR-S8-021). When set it overrides `image.digest` for the overlay, so an
+    # env is pinned to the exact bits the gate verified.
+    digest: str | None = None
     replicas: int = 1
     app_config: dict[str, str] = Field(default_factory=dict)
     sync: Sync = Field(default_factory=Sync)
@@ -64,6 +87,11 @@ class Environment(BaseModel):
     # naming it here renders those two env-scoped grants. Unset for any
     # environment that authenticates real principals (e.g. prd).
     impersonate_caller: str | None = None
+
+    @field_validator("digest")
+    @classmethod
+    def _valid_digest(cls, value: str | None) -> str | None:
+        return _check_digest(value)
 
     @field_validator("replicas")
     @classmethod

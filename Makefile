@@ -55,6 +55,8 @@ push-image: ## Build and push the container image
 	@$(MAKE) build-image
 	@$(MAKE) login
 	docker push $(IMAGE)
+	@echo "Pushed artifact digest to pin (FR-S8-022):"
+	@./scripts/image-digest.sh $(IMAGE)
 
 push-quay: ## Build and push the image to Quay.io ($(QUAY_IMAGE))
 	@IMAGE=$(QUAY_IMAGE); \
@@ -69,6 +71,8 @@ push-quay: ## Build and push the image to Quay.io ($(QUAY_IMAGE))
 		fi; \
 		docker push $$IMAGE; \
 	fi
+	@echo "Pushed artifact digest to pin (FR-S8-022):"
+	@./scripts/image-digest.sh $(QUAY_IMAGE)
 
 # --- Deployment (GitOps-first: Kustomize overlays, reconciled by ArgoCD) ---
 

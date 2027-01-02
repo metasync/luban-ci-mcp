@@ -14,12 +14,12 @@ Status markers: ⬜ todo · 🚧 doing · ✅ done (see [Status tracking](../../
 | Milestone | Done | Total |
 |---|---|---|
 | M1 — Release gate | 3 | 3 |
-| M2 — Immutable deploys | 0 | 3 |
+| M2 — Immutable deploys | 3 | 3 |
 | M3 — Shared / externalized state | 0 | 4 |
 | M4 — Day-2 runbooks | 0 | 2 |
 | M5 — Acceptance | 0 | 6 |
 | M6 — Documentation & release | 0 | 2 |
-| **Overall** | **3** | **20** |
+| **Overall** | **6** | **20** |
 
 The stage is **In progress**. M1–M4 and M6 are
 implementation milestones; **M5** is the live acceptance (proved at >1 replica on
@@ -37,9 +37,9 @@ implementation milestones; **M5** is the live acceptance (proved at >1 replica o
 
 | ID | Status | Task | Req | Done when |
 |---|---|---|---|---|
-| T-S8-020 | ⬜ | Add the image **digest** to the deployer model and templates; render `repo@sha256:…` instead of a mutable tag. | FR-S8-020/050 | The rendered manifest references a digest. |
-| T-S8-021 | ⬜ | Capture the **pushed artifact's** digest from the gate's push and emit it for promotion. | FR-S8-022 | The gate reports the digest of the image that was built/pushed. |
-| T-S8-022 | ⬜ | Pin the digest in the overlay and the GitOps tree for `snd` and `prd`. | FR-S8-021 | The GitOps tree references `repo@sha256:…`; no mutable-tag path remains. |
+| T-S8-020 | ✅ | Add the image **digest** to the deployer model and templates; render `repo@sha256:…` instead of a mutable tag. | FR-S8-020/050 | The rendered manifest references a digest. |
+| T-S8-021 | ✅ | Capture the **pushed artifact's** digest from the gate's push and emit it for promotion. | FR-S8-022 | The gate reports the digest of the image that was built/pushed. |
+| T-S8-022 | ✅ | Pin the digest in the overlay and the GitOps tree for `snd` and `prd`. | FR-S8-021 | The GitOps tree references `repo@sha256:…`; no mutable-tag path remains. |
 
 ## M3 — Shared / externalized state
 
