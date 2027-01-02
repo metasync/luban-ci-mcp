@@ -17,7 +17,7 @@ from .catalog import Catalog
 from .config import Settings
 
 # Version of the registration-descriptor contract this server emits.
-DESCRIPTOR_VERSION = "1"
+DESCRIPTOR_VERSION = "2"
 
 # The route the descriptor is published on, and the health paths it points at.
 # The health endpoints already exist on the server (``server.py``); the descriptor
@@ -74,7 +74,9 @@ def build_registration_descriptor(settings: Settings, catalog: Catalog) -> dict:
 
     Everything is derived from the catalog + configuration (FR-S5-011); nothing
     is hardcoded beyond the descriptor-contract version and the server's own
-    health paths.
+    health paths. The ``prompts`` section reflects the guided-flow surface
+    (FR-S7-050): because prompts are catalog entries, ``catalog.digest`` already
+    pins their content, so the count is surfaced explicitly for the broker.
     """
     return {
         "descriptor_version": DESCRIPTOR_VERSION,
@@ -85,5 +87,6 @@ def build_registration_descriptor(settings: Settings, catalog: Catalog) -> dict:
             "version": catalog.catalog_version,
             "digest": catalog_digest(catalog),
         },
+        "prompts": {"count": len(catalog.prompts())},
         "health": {"live_path": LIVE_PATH, "ready_path": READY_PATH},
     }

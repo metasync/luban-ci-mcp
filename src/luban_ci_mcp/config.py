@@ -172,6 +172,12 @@ class Settings(BaseSettings):
     # The git ref a rebuild falls back to when the caller names none.
     build_default_git_ref: str = "refs/heads/main"
 
+    # --- S7 guided flows (prompts) (FR-S7-041) ---
+    # Whether the MCP prompt surface is advertised. Enabled by default (the flows
+    # are guidance only and add no capability); a deployment may switch it off.
+    # The flows themselves are catalog entries, never hardcoded here.
+    prompts_enabled: bool = True
+
     # --- S4 multi-cluster (FR-S4-010 … FR-S4-041) ---
     # The `luban-config` ConfigMap key holding the cluster registry (name →
     # descriptor). The registry is configuration, never caller-supplied

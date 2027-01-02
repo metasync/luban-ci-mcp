@@ -124,3 +124,117 @@ def test_a_prod_tier_tool_scoped_to_prd_loads(
 ) -> None:
     catalog = load_catalog(_catalog_with(tmp_path, risk_tier, "prd"), schema_dir)
     assert catalog.get("risky") is not None
+
+
+# -- guided flows (prompts) (FR-S7-010 … FR-S7-023 / T-S7-010) -------------
+
+SHIPPED_PROMPTS = {
+    "promote_app_to_prod",
+    "onboard_dbt_code_location",
+    "bootstrap_platform",
+    "setup_python_app",
+    "rebuild_app",
+}
+
+
+def test_shipped_guided_flows_are_catalogued_prompts(schema_dir: Path) -> None:
+    """T-S7-010/020: the shipped flows are catalogued as ``kind: prompt`` entries."""
+    catalog = load_catalog(CATALOG_PATH, schema_dir)
+    prompts = catalog.prompts()
+    assert {entry.name for entry in prompts} == SHIPPED_PROMPTS
+    for entry in prompts:
+        assert entry.kind == "prompt"
+        assert entry.risk_tier == "read_only"  # guidance, not an operation
+        assert entry.guides and entry.messages
+
+
+def test_prompt_is_not_a_callable_and_lookup_is_kind_aware(schema_dir: Path) -> None:
+    """FR-S7-010: a prompt is never dispatched through the tool pipeline.
+
+    ``bootstrap_platform`` exists as *both* a tool and a prompt, so the callable
+    lookup must resolve the tool and the prompt lookup the prompt.
+    """
+    catalog = load_catalog(CATALOG_PATH, schema_dir)
+    tool = catalog.get("bootstrap_platform")
+    assert tool is not None and tool.kind == "tool"
+    prompt = catalog.get_prompt("bootstrap_platform")
+    assert prompt is not None and prompt.kind == "prompt"
+
+
+def test_every_guided_flow_references_only_existing_tools(schema_dir: Path) -> None:
+    """FR-S7-021 / AC-S7-002: no flow guides a nonexistent tool."""
+    catalog = load_catalog(CATALOG_PATH, schema_dir)
+    tools = {entry.name for entry in catalog.tools if entry.kind != "prompt"}
+    for entry in catalog.prompts():
+        assert set(entry.guides) <= tools, f"{entry.name} guides a non-existent tool"
+
+
+def _catalog_with_prompt(tmp_path: Path, **overrides) -> Path:
+    entry = {
+        "name": "flow",
+        "kind": "prompt",
+        "title": "Flow",
+        "description": "A guided flow",
+        "risk_tier": "read_only",
+        "operation_kind": "inline",
+        "idempotent": True,
+        "tenant_scoped": True,
+        "guides": ["whoami"],
+        "arg_schema": {
+            "type": "object",
+            "additionalProperties": False,
+            "properties": {"project": {"type": "string"}},
+        },
+        "messages": [{"role": "user", "content": "Do a thing for {project}"}],
+    }
+    entry.update(overrides)
+    path = tmp_path / "tool_catalog.json"
+    path.write_text(
+        json.dumps(
+            {
+                "catalog_version": "0.1.0",
+                "tools": [
+                    {
+                        "name": "whoami",
+                        "kind": "resource",
+                        "title": "Who",
+                        "description": "identity",
+                        "risk_tier": "read_only",
+                        "operation_kind": "inline",
+                        "idempotent": True,
+                        "tenant_scoped": False,
+                    },
+                    entry,
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_a_valid_prompt_loads(tmp_path: Path, schema_dir: Path) -> None:
+    catalog = load_catalog(_catalog_with_prompt(tmp_path), schema_dir)
+    assert catalog.get_prompt("flow") is not None
+
+
+@pytest.mark.parametrize(
+    ("override", "match"),
+    [
+        ({"risk_tier": "mutating_snd"}, "must be 'read_only'"),
+        ({"guides": []}, "declares no guided tools"),
+        ({"guides": ["nope"]}, "guides unknown tool"),
+        ({"messages": []}, "declares no messages"),
+        (
+            {"messages": [{"role": "user", "content": "{undeclared}"}]},
+            "undeclared argument",
+        ),
+    ],
+)
+def test_invalid_prompt_fails_to_load(
+    tmp_path: Path, schema_dir: Path, override: dict, match: str
+) -> None:
+    """FR-S7-012/020/021/022/032: a hidden-operation or broken flow fails fast."""
+    path = _catalog_with_prompt(tmp_path, **override)
+    with pytest.raises(CatalogError, match=match):
+        load_catalog(path, schema_dir)

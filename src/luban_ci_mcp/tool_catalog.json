@@ -1,5 +1,5 @@
 {
-  "catalog_version": "0.6.0",
+  "catalog_version": "0.7.0",
   "tools": [
     {
       "name": "whoami",
@@ -693,6 +693,150 @@
         }
       },
       "result_schema": { "$ref": "operation.schema.json" }
+    },
+    {
+      "name": "promote_app_to_prod",
+      "kind": "prompt",
+      "title": "Promote an app to production",
+      "description": "Guided snd-to-prd promotion: render the plan, then apply under a prd grant, then poll the Operation. A guided flow: it returns instructions only and performs no operation.",
+      "risk_tier": "read_only",
+      "operation_kind": "inline",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "none",
+      "mutates": [],
+      "guides": ["render_plan", "promote"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project", "app_name"],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "app_name": { "type": "string", "minLength": 1 }
+        }
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Promote application {app_name} of project {project} from sandbox to production.\n\nFollow the governed promotion flow:\n1. render_plan (tool=promote, project={project}, app_name={app_name}) to review the exact submission. The template is luban-promotion-template and target.environment is pinned to prd; the environment is not a caller-supplied value.\n2. promote (project={project}, app_name={app_name}, idempotency_key=<change-id>) to apply. Requires a prd environment grant; returns an Operation.\n3. get_operation (operation_id=...) to poll until the phase is terminal (succeeded / failed / partial / cancelled).\n\nThe server only triggers and observes: the Git mutation and production rollout happen inside the workflow. This flow adds no privilege; promote enforces its own prd grant, risk tier and policy."
+        }
+      ]
+    },
+    {
+      "name": "onboard_dbt_code_location",
+      "kind": "prompt",
+      "title": "Onboard a dbt code location",
+      "description": "Guided onboarding of a dbt (StarRocks) code location: render the plan, set it up, then (re-)register it with its platform. A guided flow: it returns instructions only and performs no operation.",
+      "risk_tier": "read_only",
+      "operation_kind": "inline",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "none",
+      "mutates": [],
+      "guides": ["render_plan", "setup_dagster_dbt_code_location", "register_location"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project", "app_name"],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "app_name": { "type": "string", "minLength": 1 }
+        }
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Onboard a dbt (StarRocks) code location named {app_name} into project {project}.\n\nFollow the governed onboarding flow:\n1. render_plan (tool=setup_dagster_dbt_code_location, project={project}, app_name={app_name}) to review the exact submission: GitOps repo, ArgoCD application, code-location registration and dbt target.\n2. setup_dagster_dbt_code_location (project={project}, app_name={app_name}, idempotency_key=<id>) to submit; returns an Operation.\n3. get_operation (operation_id=...) to poll until terminal.\n4. register_location (project={project}, app_name={app_name}) to (re-)register the code location with its Dagster platform, if it is not already registered.\n\nEvery step is an existing governed tool under its own risk tier and policy; the flow itself performs no mutation and adds no privilege."
+        }
+      ]
+    },
+    {
+      "name": "bootstrap_platform",
+      "kind": "prompt",
+      "title": "Bootstrap the platform",
+      "description": "Guided one-time, org-scoped platform bring-up: check readiness, render the plan, bootstrap, then re-confirm readiness. This flow must run before any project-scoped write. A guided flow: it returns instructions only and performs no operation.",
+      "risk_tier": "read_only",
+      "operation_kind": "inline",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": false,
+      "environment_scope": "none",
+      "mutates": [],
+      "guides": ["platform_status", "render_plan", "bootstrap_platform"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "git_organization": { "type": "string" },
+          "git_provider": { "type": "string" }
+        }
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Bootstrap the Luban platform for the organization (one-time, org-scoped).\n\nFollow the governed platform bring-up order:\n1. platform_status () to read the current readiness (bootstrapped, source, confidence). It is expected to be false on a fresh cluster.\n2. render_plan (tool=bootstrap_platform, git_organization={git_organization}, git_provider={git_provider}) to review the exact submission: template luban-infra-setup-template with steps init-ci-repo, init-cd-repo and write-status-marker.\n3. bootstrap_platform (git_organization={git_organization}, git_provider={git_provider}, idempotency_key=<day0-id>) to apply. Requires the platform:admin scope; returns an Operation.\n4. get_operation (operation_id=...) to poll until terminal.\n5. platform_status () again to confirm readiness, which upgrades to authoritative once the status marker is written.\n\nThis flow adds no privilege; bootstrap_platform enforces its own scope, risk tier and policy. It must run before any project-scoped write."
+        }
+      ]
+    },
+    {
+      "name": "setup_python_app",
+      "kind": "prompt",
+      "title": "Set up a Python application",
+      "description": "Guided Python-application setup: render the plan, then submit the setup workflow, then poll the Operation. The project must already exist. A guided flow: it returns instructions only and performs no operation.",
+      "risk_tier": "read_only",
+      "operation_kind": "inline",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "none",
+      "mutates": [],
+      "guides": ["render_plan", "setup_python_app"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project", "app_name"],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "app_name": { "type": "string", "minLength": 1 }
+        }
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Set up a Python application named {app_name} in project {project}.\n\nFollow the governed setup flow:\n1. render_plan (tool=setup_python_app, project={project}, app_name={app_name}) to review the exact submission: GitOps repo, ArgoCD application and source repo.\n2. setup_python_app (project={project}, app_name={app_name}, environment=snd, idempotency_key=<id>) to submit; returns an Operation.\n3. get_operation (operation_id=...) to poll until terminal.\n\nThe project must already exist (run the project setup first). This flow adds no privilege; setup_python_app enforces its own risk tier and policy."
+        }
+      ]
+    },
+    {
+      "name": "rebuild_app",
+      "kind": "prompt",
+      "title": "Rebuild an application",
+      "description": "Guided CI rebuild: inspect the app's build stream, then re-trigger the build (at a ref or retrying a prior build), then poll the Operation and read logs on failure. A guided flow: it returns instructions only and performs no operation.",
+      "risk_tier": "read_only",
+      "operation_kind": "inline",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "none",
+      "mutates": [],
+      "guides": ["list_builds", "rebuild_app"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project", "app"],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "app": { "type": "string", "minLength": 1 }
+        }
+      },
+      "messages": [
+        {
+          "role": "user",
+          "content": "Rebuild application {app} of project {project}.\n\nFollow the governed build flow:\n1. list_builds (app={app}) to inspect the application's CI build stream and choose a revision/ref to build, or a prior build to retry.\n2. rebuild_app (project={project}, app={app}, ref=<git-ref>) to rebuild at a git ref, or rebuild_app (project={project}, app={app}, build=<build>) to retry a prior build's revision. Returns an Operation.\n3. get_operation (operation_id=...) to poll until terminal; on failure, get_build_logs (app={app}, build=<build>) returns the machine-readable failure reason.\n\nThe server re-emits the CI dispatcher path and never submits kpack. This flow adds no privilege; rebuild_app enforces its own risk tier and policy."
+        }
+      ]
     }
   ]
 }

@@ -51,6 +51,8 @@ def test_descriptor_is_derived_from_configuration_and_the_catalog(
     # The versioned catalog reference is the same one the MCP surface serves.
     assert descriptor["catalog"]["version"] == catalog.catalog_version
     assert descriptor["catalog"]["digest"] == catalog_digest(catalog)
+    # The prompt surface is reflected too (FR-S7-050).
+    assert descriptor["prompts"] == {"count": len(catalog.prompts())}
     assert descriptor["health"] == {"live_path": LIVE_PATH, "ready_path": READY_PATH}
     assert DESCRIPTOR_PATH == "/descriptor"
 

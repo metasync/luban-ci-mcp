@@ -371,7 +371,9 @@ async def test_every_exposed_tool_is_a_governed_catalog_capability(
     capability outside the catalog.
 
     ``whoami`` is a catalog capability but is served as the ``luban://whoami``
-    resource (not a tool), so it is the one entry the tool list omits.
+    resource (not a tool), and guided flows (``kind: prompt``) are served through
+    the MCP **prompt** namespace — so the tool list is exactly the ``kind: tool``
+    entries.
     """
     runtime = make_runtime()
     server = build_server(settings, runtime=runtime)
@@ -379,6 +381,29 @@ async def test_every_exposed_tool_is_a_governed_catalog_capability(
     async with _in_memory_session(server) as session:
         listed = await session.list_tools()
 
-    catalog_names = {entry.name for entry in runtime.catalog.tools}
-    assert {tool.name for tool in listed.tools} == catalog_names - {"whoami"}
+    catalog_tool_names = {
+        entry.name for entry in runtime.catalog.tools if entry.kind == "tool"
+    }
+    assert {tool.name for tool in listed.tools} == catalog_tool_names
+
+
+async def test_every_guided_flow_is_served_as_a_prompt(
+    make_runtime, settings: Settings
+) -> None:
+    """FR-S7-020/030: the catalogued guided flows are the MCP prompt surface."""
+    runtime = make_runtime()
+    server = build_server(settings, runtime=runtime)
+
+    async with _in_memory_session(server) as session:
+        prompts = await session.list_prompts()
+        fetched = await session.get_prompt(
+            "promote_app_to_prod", {"project": "demo", "app_name": "api"}
+        )
+
+    expected = {entry.name for entry in runtime.catalog.prompts()}
+    assert {prompt.name for prompt in prompts.prompts} == expected
+    assert fetched.messages  # guidance is rendered
+    text = fetched.messages[0].content.text
+    assert "demo" in text and "api" in text
+    assert "promote" in text
 

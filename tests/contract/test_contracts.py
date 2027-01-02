@@ -46,6 +46,21 @@ def test_shipped_catalog_validates_against_its_schema(schemas: dict[str, dict]) 
     jsonschema.validate(document, schemas["tool-catalog.schema.json"])
 
 
+def test_reserved_prompt_kind_is_populated_and_schema_valid(
+    schemas: dict[str, dict],
+) -> None:
+    """FR-S7-040 / AC-S7-004: the reserved ``kind: prompt`` is now populated, and
+    each guided-flow entry conforms to the versioned catalog schema."""
+    document = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    jsonschema.validate(document, schemas["tool-catalog.schema.json"])
+    prompts = [entry for entry in document["tools"] if entry["kind"] == "prompt"]
+    assert prompts, "the reserved kind:prompt is not populated"
+    for entry in prompts:
+        assert entry["risk_tier"] == "read_only"
+        assert entry["guides"]
+        assert entry["messages"]
+
+
 def test_identity_context_payloads_validate(validate, schemas: dict[str, dict]) -> None:
     schema = schemas["identity-context.schema.json"]
 
@@ -330,7 +345,7 @@ def test_policy_decision_response_validates_and_parses(
 def test_registration_descriptor_validates(validate, schemas: dict[str, dict]) -> None:
     """FR-S5-011: the descriptor the AIOps broker consumes is a fixed shape."""
     descriptor = {
-        "descriptor_version": "1",
+        "descriptor_version": "2",
         "server": {"name": "luban-ci-mcp", "version": "0.2.0"},
         "transport": {
             "type": "streamable-http",
@@ -343,6 +358,7 @@ def test_registration_descriptor_validates(validate, schemas: dict[str, dict]) -
             "audience": "luban-ci-mcp",
         },
         "catalog": {"version": "0.2.0", "digest": "sha256:" + "0" * 64},
+        "prompts": {"count": 5},
         "health": {"live_path": "/healthz", "ready_path": "/readyz"},
     }
 

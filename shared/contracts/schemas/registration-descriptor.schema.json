@@ -5,7 +5,7 @@
   "description": "The machine-readable descriptor the AIOps tool-gateway / mcp-broker consumes to register luban-ci-mcp as a standard MCP upstream, declaratively and without per-integration code (FR-S5-011). It is derived from the tool catalog plus server configuration, carries the versioned catalog reference the broker/policy layer aggregates, and introduces no bespoke protocol — the upstream is the server's ordinary Streamable HTTP MCP endpoint.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["descriptor_version", "server", "transport", "auth", "catalog", "health"],
+  "required": ["descriptor_version", "server", "transport", "auth", "catalog", "prompts", "health"],
   "properties": {
     "descriptor_version": {
       "type": "string",
@@ -55,6 +55,19 @@
         "digest": {
           "type": "string",
           "description": "Content digest of the served tool catalog (sha256:<hex>)."
+        }
+      }
+    },
+    "prompts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count"],
+      "description": "The guided-flow (prompt) surface, derived from the catalog (FR-S7-050). Prompts are catalog entries, so the catalog digest already pins their content; the count is surfaced so the broker registers the prompt primitive alongside tools and resources.",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Number of catalogued guided flows (kind: prompt) the server serves."
         }
       }
     },

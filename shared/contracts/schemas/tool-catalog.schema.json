@@ -98,6 +98,32 @@
         "result_schema": {
           "type": "object",
           "description": "JSON Schema for the tool's immediate result."
+        },
+        "guides": {
+          "type": "array",
+          "description": "For a kind:prompt entry, the names of the existing governed tools the guided flow references, in order. The flow's effect is reachable only through these tools (FR-S7-011/021).",
+          "items": { "type": "string" }
+        },
+        "messages": {
+          "type": "array",
+          "description": "For a kind:prompt entry, the authored, deterministic message template rendered for the caller. Content is guidance and carries no secrets (FR-S7-022).",
+          "items": { "$ref": "#/$defs/PromptMessage" }
+        }
+      }
+    },
+    "PromptMessage": {
+      "type": "object",
+      "description": "One authored message of a guided flow. Placeholders ({name}) are filled from the flow's bounded arguments and are treated as data only (FR-S7-022/032).",
+      "additionalProperties": false,
+      "required": ["role", "content"],
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"]
+        },
+        "content": {
+          "type": "string",
+          "description": "Authored guidance text; {placeholders} are substituted from the flow's bounded arguments."
         }
       }
     }

@@ -5,6 +5,66 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## \[0.5.0] - 2027-01-02
+
+Stage S7 (Guided flows) is **verified**: it delivers the last of the three
+tool-surface primitives the product spec names (product spec §7.3) — **prompts
+(guided flows)** — completing the v1 surface begun in S0 and closed for verbs in
+S6. A prompt is **guidance, not an operation**: it returns authored, deterministic
+instructions that point a client/agent at the **existing governed tools** in the
+canonical safe order (plan → apply; precondition read → write). It submits
+nothing, holds no credential, and adds no capability, no bypass and no privilege
+— the referenced tools remain the only path to effect, each under its own risk
+tier and policy through the unchanged single `Runtime.call()` pipeline (Art. I,
+III, X).
+
+### Added
+
+- **The MCP prompt surface** (S7 M1): the server advertises MCP **prompts**
+  (`list_prompts`/`get_prompt`) from the **same** tool catalog the tools come from
+  — no bespoke protocol, no second list. A prompt request rides a **thin governed
+  path**: bounded-argument validation, **one audit event + one span**
+  (`mcp/prompt/<name>`, principal, prompt name, arguments digest) and no
+  operation to gate (Art. I, IX). Content is authored and **deterministic** for
+  its inputs, carries **no** secret/credential/token, and any substituted
+  argument is treated as **data only** (FR-S7-010/022/031/032).
+- **Five shipped guided flows** (S7 M2): `promote_app_to_prod`,
+  `onboard_dbt_code_location` (the two product-spec §7.3 examples),
+  `bootstrap_platform`, `setup_python_app`, and `rebuild_app` — each a
+  `kind: prompt` **catalog entry** whose messages reference only existing catalog
+  tools, in order. Adding or removing a flow is a **catalog change, not a code
+  change** (FR-S7-020/021/023, AC-S7-005).
+- **Versioned prompt contract** (S7 M4): the reserved `kind: prompt` is now
+  **populated**; the catalog schema gains a prompt entry's `guides` (the tools the
+  flow guides) and `messages`, contract-tested against the served catalog
+  (FR-S7-040, AC-S7-004).
+- **Prompt surface in the registration descriptor** (S7 M5): the S5 descriptor
+  (`GET /descriptor`) is extended with `prompts.count` (derived from the catalog,
+  `descriptor_version` `1`→`2`) so the AIOps broker registers prompts as part of
+  the **same** standard MCP upstream (FR-S7-050).
+- **Prompt setting** (S7 M4): `prompts_enabled` (default `true`) — the surface is
+  environment-driven with a safe default; no flow is hardcoded outside the catalog
+  (FR-S7-041).
+- **Reference** (S7 M7): [guided-flows.md](docs/reference/guided-flows.md)
+  documents what a prompt is and is not, the governed-tools relationship, the
+  shipped flows and the configuration key (FR-S7-060).
+
+### Changed
+
+- The tool catalog grows from 24 to **29 capabilities** (24 tools + 1 resource +
+  **5 prompts**); `catalog_version` `0.6.0`→`0.7.0`. The prompts are `read_only`
+  guidance — they add no verb and no mutating path (Art. I, X).
+
+> Live acceptance (S7 M6) passed on `orbstack` `snd` against the deployed `0.5.0`
+> server: a client listed the five flows and fetched one by name with deterministic,
+> secret-free guidance referencing only existing governed tools; an undeclared
+> argument and an unknown flow were both refused; the descriptor reported
+> `prompts.count = 5` (`descriptor_version` `2`); and every prompt request emitted
+> exactly one audit event (an `allow`/`prompt guidance; no operation` decision, or
+> a machine-readable rejection reason) with its own trace id. See the
+> [S7 stage spec](docs/spec/stages/s7-guided-flows/spec.md) and the
+> [guided-flows reference](docs/reference/guided-flows.md).
+
 ## \[0.4.2] - 2027-01-02
 
 ### Fixed

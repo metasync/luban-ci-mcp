@@ -21,6 +21,7 @@ from .identity import (
     build_identity_context,
     set_caller_token,
 )
+from .prompts import build_prompt
 
 logger = logging.getLogger(__name__)
 
@@ -792,6 +793,20 @@ def build_server(settings: Settings, *, runtime: Runtime | None = None) -> MCPSe
             ref=ref,
             build=build,
         )
+
+    # -- S7 guided flows (prompts) (FR-S7-010 … FR-S7-032) ---------------
+    # Every catalogued flow (kind: prompt) is served as an MCP prompt. The render
+    # path routes through Runtime.render_prompt, so the prompt surface inherits
+    # the one governed pipeline (audit + span, bounded args) and adds no bypass;
+    # a prompt returns guidance only and performs no operation (FR-S7-010/030/031).
+    # Adding or removing a flow is a catalog change, not a code change
+    # (FR-S7-020/023); the surface is gated by configuration (FR-S7-041).
+    if settings.prompts_enabled:
+        def _resolve_identity() -> IdentityContext:
+            return _current_identity(settings)
+
+        for _entry in runtime.catalog.prompts():
+            server.add_prompt(build_prompt(_entry, runtime, _resolve_identity))
 
     @server.custom_route("/healthz", methods=["GET"])
     async def healthz(request: Request) -> JSONResponse:  # noqa: ARG001

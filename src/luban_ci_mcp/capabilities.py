@@ -60,6 +60,12 @@ from .policies import (
     PolicyCenterPolicy,
     PolicyDecisionProvider,
 )
+from .prompts import (
+    PromptArgumentError,
+    PromptNotFound,
+    bound_arguments,
+    render_messages,
+)
 from .ratelimit import RateLimiter
 from .readiness import clear_advisory, current_advisory
 from .reads import READ_HANDLERS
@@ -324,6 +330,69 @@ class Runtime:
             return {"accepted": True, "result": result}
 
     # -- helpers ---------------------------------------------------------
+
+    async def render_prompt(
+        self,
+        name: str,
+        identity: IdentityContext,
+        arguments: dict[str, Any] | None = None,
+    ) -> list[dict[str, str]]:
+        """Render a catalogued guided flow through the governed surface.
+
+        A prompt is **guidance, not an operation** (FR-S7-010): it performs no
+        mutation and reaches no submit path. It still rides the one governed
+        surface — its arguments are validated against the flow's bounded
+        ``arg_schema`` (FR-S7-032) and the request emits **one audit event + one
+        span** (principal, prompt name, arguments digest), consistently with a
+        tool call (FR-S7-031, Art. I/IX). No policy decision, approval, tier
+        check or rate limit applies — there is no operation to gate.
+        """
+        arguments = arguments or {}
+        clear_advisory()
+        set_resolved_cluster(None)
+        set_caller_identity(identity)
+        entry = self.catalog.get_prompt(name)
+        if entry is None:
+            raise PromptNotFound(name)
+
+        decision = Decision(
+            outcome="allow",
+            provider="none",
+            reason="prompt guidance; no operation",
+        )
+        with self.tracer.start_as_current_span(f"mcp/prompt/{name}") as span:
+            span.set_attribute("mcp.prompt", name)
+            span.set_attribute("mcp.risk_tier", entry.risk_tier)
+            trace_id = format(span.get_span_context().trace_id, "032x")
+            try:
+                bounded = bound_arguments(entry, arguments)
+            except PromptArgumentError as exc:
+                # A rejected request is still recorded (Art. IX): one audit event
+                # + one span per invocation, consistently with a tool call.
+                span.set_attribute("mcp.error", "invalid_arguments")
+                span.record_exception(exc)
+                self._audit(
+                    identity=identity,
+                    entry=entry,
+                    target=None,
+                    decision=decision,
+                    result_status="error",
+                    trace_id=trace_id,
+                    arguments=arguments,
+                    reason=exc.reason,
+                )
+                raise
+            messages = render_messages(entry, bounded)
+            self._audit(
+                identity=identity,
+                entry=entry,
+                target=None,
+                decision=decision,
+                result_status="succeeded",
+                trace_id=trace_id,
+                arguments=bounded,
+            )
+            return messages
 
     def _approval_key(
         self,
