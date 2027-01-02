@@ -168,6 +168,21 @@ def test_repo_deploy_yaml_pins_a_digest_for_every_environment() -> None:
         assert "newTag" not in overlay  # no mutable-tag path remains
 
 
+def test_repo_prd_selects_the_shared_store_and_policy_center_provider() -> None:
+    """FR-S8-030/031: production opts in to the shared/externalized Art. VIII guards."""
+    config = load_config(str(CONFIG_PATH))
+    prd = config.environments["prd"].app_config
+    assert prd["LUBAN_CI_MCP_RATE_LIMIT_STORE"] == "redis"
+    assert prd["LUBAN_CI_MCP_RATE_LIMIT_REDIS_URL"].startswith("redis://")
+    assert prd["LUBAN_CI_MCP_APPROVAL_PROVIDER"] == "policy-center"
+    assert prd["LUBAN_CI_MCP_APPROVAL_ENDPOINT"].startswith("http")
+
+    files = {file.path: file.content for file in render(config)}
+    rendered = files["overlays/prd/configmap.yaml"]
+    assert "LUBAN_CI_MCP_RATE_LIMIT_STORE" in rendered
+    assert "policy-center" in rendered
+
+
 def test_environment_digest_is_pinned_in_its_overlay(tmp_path: Path) -> None:
     data = _base_config()
     digest = "sha256:" + "a" * 64

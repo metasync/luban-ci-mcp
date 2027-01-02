@@ -108,6 +108,13 @@ class Settings(BaseSettings):
     # the limiter (an explicit deployment choice); the defaults are conservative.
     rate_limit_window_seconds: float = Field(default=60.0, gt=0)
     rate_limit_max_writes: int = Field(default=20, ge=0)
+    # S8 shared store behind the limiter (FR-S8-030/050): `in-process` is the
+    # default (single-replica/dev, unchanged behaviour); `redis` makes the limit
+    # hold across replicas. The URL is required when the shared store is selected;
+    # the prefix lets one Redis back several deployments.
+    rate_limit_store: Literal["in-process", "redis"] = "in-process"
+    rate_limit_redis_url: str | None = None
+    rate_limit_redis_prefix: str = "luban-ci-mcp:ratelimit:"
 
     # --- Tenancy fallbacks (used when the token carries no explicit grants) ---
     default_tenants: list[str] = Field(default_factory=list)
@@ -241,6 +248,11 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"schema directory not found: {self.schema_dir} "
                 "(set LUBAN_CI_MCP_SCHEMA_DIR in the container image)"
+            )
+        if self.rate_limit_store == "redis" and not self.rate_limit_redis_url:
+            raise ValueError(
+                "LUBAN_CI_MCP_RATE_LIMIT_REDIS_URL is required when "
+                "LUBAN_CI_MCP_RATE_LIMIT_STORE is 'redis'"
             )
         if self.build_log_default_lines > self.build_log_max_lines:
             raise ValueError(

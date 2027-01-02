@@ -15,11 +15,11 @@ Status markers: ⬜ todo · 🚧 doing · ✅ done (see [Status tracking](../../
 |---|---|---|
 | M1 — Release gate | 3 | 3 |
 | M2 — Immutable deploys | 3 | 3 |
-| M3 — Shared / externalized state | 0 | 4 |
+| M3 — Shared / externalized state | 4 | 4 |
 | M4 — Day-2 runbooks | 0 | 2 |
 | M5 — Acceptance | 0 | 6 |
 | M6 — Documentation & release | 0 | 2 |
-| **Overall** | **6** | **20** |
+| **Overall** | **10** | **20** |
 
 The stage is **In progress**. M1–M4 and M6 are
 implementation milestones; **M5** is the live acceptance (proved at >1 replica on
@@ -45,10 +45,10 @@ implementation milestones; **M5** is the live acceptance (proved at >1 replica o
 
 | ID | Status | Task | Req | Done when |
 |---|---|---|---|---|
-| T-S8-030 | ⬜ | Introduce a `RateLimitStore` seam behind the limiter; the in-process store stays the default (unchanged behaviour when unset). | FR-S8-030/050 | The limiter works with the in-process default unchanged. |
-| T-S8-031 | ⬜ | Implement the **shared** rate-limit backend and select it in the production config so the limit holds across replicas. | FR-S8-030 | Two limiter instances over one store enforce one limit. |
-| T-S8-032 | ⬜ | Make the idempotency key **required or server-derived** (derived from the resolved invocation) in the write path. | FR-S8-032 | A call without a key is deduped by the derived key. |
-| T-S8-033 | ⬜ | Select the `policy-center` **approval provider** in production and confirm it fails closed on outage. | FR-S8-031 | Prod uses `policy-center`; an outage denies and submits nothing. |
+| T-S8-030 | ✅ | Introduce a `RateLimitStore` seam behind the limiter; the in-process store stays the default (unchanged behaviour when unset). | FR-S8-030/050 | The limiter works with the in-process default unchanged. |
+| T-S8-031 | ✅ | Implement the **shared** rate-limit backend and select it in the production config so the limit holds across replicas. | FR-S8-030 | Two limiter instances over one store enforce one limit. |
+| T-S8-032 | ✅ | Make the idempotency key **required or server-derived** (derived from the resolved invocation) in the write path. | FR-S8-032 | A call without a key is deduped by the derived key. |
+| T-S8-033 | ✅ | Select the `policy-center` **approval provider** in production and confirm it fails closed on outage. | FR-S8-031 | Prod uses `policy-center`; an outage denies and submits nothing. |
 
 ## M4 — Day-2 runbooks
 

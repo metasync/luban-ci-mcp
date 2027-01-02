@@ -66,7 +66,12 @@ from .prompts import (
     bound_arguments,
     render_messages,
 )
-from .ratelimit import RateLimiter
+from .ratelimit import (
+    InProcessRateLimitStore,
+    RateLimiter,
+    RateLimitStore,
+    RedisRateLimitStore,
+)
 from .readiness import clear_advisory, current_advisory
 from .reads import READ_HANDLERS
 from .writes import WRITE_HANDLERS
@@ -128,6 +133,7 @@ class Runtime:
         self.limiter = limiter or RateLimiter(
             window_seconds=settings.rate_limit_window_seconds,
             max_requests=settings.rate_limit_max_writes,
+            store=_build_rate_limit_store(settings),
         )
         self.approvals = approvals or InMemoryApprovalProvider(
             ttl_seconds=settings.approval_timeout_seconds
@@ -618,6 +624,22 @@ def _build_policy(settings: Settings) -> PolicyDecisionProvider:
             fallback=fallback,
         )
     return AllowAllPolicy()
+
+
+def _build_rate_limit_store(settings: Settings) -> RateLimitStore:
+    """Select the ``RateLimitStore`` behind the limiter (FR-S8-030/050).
+
+    The default in-process store keeps the pre-S8 behaviour and is correct for a
+    single replica; ``redis`` selects a shared store so the limit holds across the
+    replicas of a production deployment. The choice is server-side — no handler
+    branches on it.
+    """
+    if settings.rate_limit_store == "redis":
+        return RedisRateLimitStore(
+            url=settings.rate_limit_redis_url,
+            prefix=settings.rate_limit_redis_prefix,
+        )
+    return InProcessRateLimitStore()
 
 
 def _build_approvals(settings: Settings) -> ApprovalProvider:

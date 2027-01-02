@@ -17,6 +17,7 @@ import pytest
 
 from luban_ci_mcp.contracts import IdentityContext
 from luban_ci_mcp.operations import MockOperationBackend
+from luban_ci_mcp.writes import derived_idempotency_key
 
 TARGET = {"project": "demo", "environment": "snd", "cluster": "snd"}
 
@@ -148,6 +149,40 @@ async def test_render_plan_stamps_attribution_and_idempotency_labels(
     assert labels["luban.io/project"] == "demo"
     assert labels["luban.io/environment"] == "snd"
     assert labels["luban.io/idempotency-key"] == "abc-123"
+
+
+async def test_render_plan_derives_the_idempotency_key_when_none_is_given(
+    make_runtime, fake_platform
+) -> None:
+    """FR-S8-032: the key is required-or-derived — never silently optional."""
+    runtime = make_runtime(platform=fake_platform())
+    call = {"tool": "setup_project", "target": {"project": "demo"}}
+
+    first = (await runtime.call("render_plan", _identity(), call))["result"]
+    second = (await runtime.call("render_plan", _identity(), call))["result"]
+
+    derived = first["labels"]["luban.io/idempotency-key"]
+    assert derived  # stamped even though the caller supplied no key
+    assert derived == second["labels"]["luban.io/idempotency-key"]  # stable
+    # A hex digest — always a valid label value (a raw principal may contain ':').
+    assert ":" not in derived
+
+
+def test_derived_idempotency_key_is_stable_and_intent_scoped() -> None:
+    """FR-S8-032: the derived key folds in the resolved invocation."""
+    common = {
+        "principal": "dev",
+        "tool": "setup_project",
+        "target": None,
+        "cluster": "snd",
+        "parameters": {"project_name": "demo"},
+    }
+    key = derived_idempotency_key(**common)
+
+    assert derived_idempotency_key(**common) == key  # stable
+    assert derived_idempotency_key(**{**common, "parameters": {"project_name": "x"}}) != key
+    assert derived_idempotency_key(**{**common, "cluster": "prd"}) != key
+    assert derived_idempotency_key(**{**common, "principal": "other"}) != key
 
 
 # -- resolution & rejection --------------------------------------------------

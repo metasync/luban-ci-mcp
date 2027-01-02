@@ -374,6 +374,24 @@ async def test_rebuild_app_is_idempotent_on_the_key(
     assert len(creates) == 1
 
 
+async def test_rebuild_app_without_a_key_dedups_on_the_derived_key(
+    make_runtime, fake_platform, settings: Settings
+) -> None:
+    """FR-S8-032/AC-S8-005: a repeated intent with no caller key still dedups."""
+    platform = _dispatcher_platform(fake_platform)
+    runtime = make_runtime(backend=_argo_backend(platform, settings), platform=platform)
+    arguments = {"target": {"project": "demo"}, "app": "api"}  # no idempotency_key
+
+    first = await runtime.call("rebuild_app", _identity(), arguments)
+    second = await runtime.call("rebuild_app", _identity(), arguments)
+
+    assert first["result"]["operation_id"] == second["result"]["operation_id"]
+    creates = [call for call in platform.calls if call[0] == "create_workflow"]
+    assert len(creates) == 1
+    # The derived key rides the workflow's idempotency label (never merely absent).
+    assert creates[0][2]["metadata"]["labels"][settings.idempotency_label]
+
+
 async def test_rebuild_app_never_submits_a_kpack_object(
     make_runtime, fake_platform, settings: Settings
 ) -> None:

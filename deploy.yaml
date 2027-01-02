@@ -58,6 +58,14 @@ environments:
     replicas: 1
     app_config:
       LUBAN_CI_MCP_OTEL_SERVICE_NAME: luban-ci-mcp-snd
+      # S8 (FR-S8-030/031): the shared rate-limit store and the policy-center
+      # approval provider are what the M5 acceptance proves at >1 replica (a burst
+      # denied at the limit across pods; a pending approval visible across pods).
+      # Enable them here alongside a Redis instance in this cluster:
+      #   LUBAN_CI_MCP_RATE_LIMIT_STORE: redis
+      #   LUBAN_CI_MCP_RATE_LIMIT_REDIS_URL: redis://<redis-host>:6379/0
+      #   LUBAN_CI_MCP_APPROVAL_PROVIDER: policy-center
+      #   LUBAN_CI_MCP_APPROVAL_ENDPOINT: http://<policy-center-host>:8080
       # Sandbox only: authentication is disabled here, so the local development
       # identity needs explicit grants to exercise the write surface (S2/S3 M9
       # acceptance). `platform:admin` gates the S3 bootstrap write. Not set for prd.
@@ -87,5 +95,16 @@ environments:
     replicas: 2
     app_config:
       LUBAN_CI_MCP_OTEL_SERVICE_NAME: luban-ci-mcp-prd
+      # S8 (FR-S8-030/031): prd runs 2 replicas, so the Art. VIII guards must be
+      # shared/externalized — the rate limiter consults a shared Redis store (a
+      # caller's limit is not multiplied by the replica count; fail-closed on
+      # outage) and approvals are held by the policy-center provider (durable and
+      # visible across replicas; fail-closed on outage).
+      # NB: the endpoints below are PLACEHOLDERS to reconcile with the platform
+      # (this stage provisions no shared Redis / policy-center).
+      LUBAN_CI_MCP_RATE_LIMIT_STORE: redis
+      LUBAN_CI_MCP_RATE_LIMIT_REDIS_URL: redis://luban-ci-redis.luban-ci.svc.cluster.local:6379/0
+      LUBAN_CI_MCP_APPROVAL_PROVIDER: policy-center
+      LUBAN_CI_MCP_APPROVAL_ENDPOINT: http://policy-center.luban-aiops.svc.cluster.local:8080
     sync:
       automated: false

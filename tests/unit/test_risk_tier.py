@@ -121,7 +121,9 @@ async def test_destructive_tool_is_allowed_under_an_explicit_policy_allow(
     result = await runtime.call("promote", _identity(), {"target": TARGET, "app_name": "api"})
 
     assert result["accepted"] is True
-    assert [call[0] for call in platform.calls] == ["create_workflow"]
+    # FR-S8-032: every write now carries a required-or-derived idempotency key,
+    # so the backend checks for a prior operation before creating exactly one.
+    assert [call[0] for call in platform.calls].count("create_workflow") == 1
 
 
 async def test_destructive_tool_still_requires_a_prd_grant(settings, fake_platform) -> None:

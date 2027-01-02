@@ -14,6 +14,7 @@ and the apply can never diverge (FR-S2-030/032).
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -435,7 +436,7 @@ def render_submission(
 
     parameters = spec.build(runtime, identity, target, arguments)
     cluster = _resolve_cluster(runtime, identity, arguments)
-    labels = _labels(runtime, identity, target, tool, arguments, cluster=cluster)
+    labels = _labels(runtime, identity, target, tool, arguments, parameters, cluster=cluster)
     # A configuration-driven entry point (the re-emitted dispatcher) resolves its
     # template from settings, so no template name is hardcoded and no caller value
     # can override it (FR-S6-051, Art. VIII).
@@ -464,12 +465,43 @@ def _resolve_cluster(runtime: "Runtime", identity: IdentityContext, arguments: d
     )
 
 
+def derived_idempotency_key(
+    *,
+    principal: str,
+    tool: str,
+    target: Target | None,
+    cluster: str | None,
+    parameters: dict[str, str],
+) -> str:
+    """A server-derived idempotency key for a write with no caller key (FR-S8-032).
+
+    Computed from the **resolved invocation** — the principal, tool, target,
+    cluster and the **bound parameters** — so a retry (on any replica) maps to
+    the same ``Operation`` without caller cooperation. Deriving from the bound
+    parameters (the built ``WorkflowSubmission`` parameters) rather than the raw
+    arguments is what makes ``render_plan`` and its apply agree: the plan
+    envelope and a direct tool call differ structurally, but both bind to the
+    same parameters, so they derive the *same* key. The result is a hex digest,
+    so it is always a valid label value (a raw principal may contain ``:``).
+    """
+    material = {
+        "principal": principal,
+        "tool": tool,
+        "target": target.model_dump(mode="json") if target is not None else None,
+        "cluster": cluster,
+        "parameters": parameters,
+    }
+    blob = json.dumps(material, sort_keys=True, default=str)
+    return hashlib.sha256(blob.encode()).hexdigest()[:32]
+
+
 def _labels(
     runtime: "Runtime",
     identity: IdentityContext,
     target: Target | None,
     tool: str,
     arguments: dict[str, Any],
+    parameters: dict[str, str],
     *,
     cluster: str | None = None,
 ) -> dict[str, str]:
@@ -497,9 +529,22 @@ def _labels(
         labels[PROJECT_LABEL] = target.project
     if target and target.environment:
         labels[ENVIRONMENT_LABEL] = target.environment
+    # The idempotency label is required-or-derived (FR-S8-032): a caller key is
+    # honoured, and when none is given the server derives a stable key from the
+    # resolved invocation (the bound parameters) so a plan and its apply — and a
+    # cross-replica retry — dedup to one Operation.
     key = arguments.get("idempotency_key")
-    if key:
-        labels[settings.idempotency_label] = str(key)
+    labels[settings.idempotency_label] = (
+        str(key)
+        if key
+        else derived_idempotency_key(
+            principal=requester,
+            tool=tool,
+            target=target,
+            cluster=cluster,
+            parameters=parameters,
+        )
+    )
     return labels
 
 

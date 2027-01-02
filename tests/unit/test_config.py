@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from luban_ci_mcp.capabilities import build_runtime
 from luban_ci_mcp.config import Settings
+from luban_ci_mcp.ratelimit import InProcessRateLimitStore, RedisRateLimitStore
 
 
 def test_defaults_are_local_and_unauthenticated(settings: Settings) -> None:
@@ -67,6 +68,51 @@ def test_rate_limit_defaults_are_conservative(settings) -> None:
 def test_invalid_rate_limit_settings_are_rejected(kwargs: dict) -> None:
     with pytest.raises(ValidationError):
         Settings(**kwargs)
+
+
+# -- S8 shared rate-limit store (FR-S8-030/050) -----------------------------
+
+
+def test_rate_limit_store_defaults_to_in_process(settings: Settings) -> None:
+    """FR-S8-030/050: the shared store is opt-in; the default is in-process."""
+    assert settings.rate_limit_store == "in-process"
+    assert settings.rate_limit_redis_url is None
+    assert settings.rate_limit_redis_prefix == "luban-ci-mcp:ratelimit:"
+
+
+def test_selecting_the_redis_store_requires_a_url() -> None:
+    """FR-S8-050: no hardcoded endpoint — selecting redis without one fails fast."""
+    with pytest.raises(ValidationError) as excinfo:
+        Settings(rate_limit_store="redis")
+    assert "RATE_LIMIT_REDIS_URL" in str(excinfo.value)
+
+
+def test_the_rate_limit_store_is_environment_driven(monkeypatch) -> None:
+    """FR-S8-050: the shared store, its URL and prefix all come from configuration."""
+    monkeypatch.setenv("LUBAN_CI_MCP_RATE_LIMIT_STORE", "redis")
+    monkeypatch.setenv("LUBAN_CI_MCP_RATE_LIMIT_REDIS_URL", "redis://redis:6379/0")
+    monkeypatch.setenv("LUBAN_CI_MCP_RATE_LIMIT_REDIS_PREFIX", "tenant:rl:")
+
+    settings = Settings()
+
+    assert settings.rate_limit_store == "redis"
+    assert settings.rate_limit_redis_url == "redis://redis:6379/0"
+    assert settings.rate_limit_redis_prefix == "tenant:rl:"
+
+
+def test_build_runtime_defaults_to_the_in_process_store(settings: Settings) -> None:
+    """FR-S8-030/050: unset, the limiter keeps the in-process store."""
+    runtime = build_runtime(settings)
+    assert isinstance(runtime.limiter._store, InProcessRateLimitStore)
+
+
+def test_build_runtime_selects_the_shared_store(settings: Settings) -> None:
+    """FR-S8-030: configuration — not code — chooses the store behind the limiter."""
+    config = settings.model_copy(
+        update={"rate_limit_store": "redis", "rate_limit_redis_url": "redis://redis:6379/0"}
+    )
+    runtime = build_runtime(config)
+    assert isinstance(runtime.limiter._store, RedisRateLimitStore)
 
 
 def test_auth_enabled_when_jwks_present() -> None:
