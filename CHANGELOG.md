@@ -5,6 +5,68 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## \[0.6.0] - 2027-01-03
+
+Stage S8 (Production hardening) is **verified**: it closes the **day-2 gaps**
+that make the verified v1 suite safe to *operate* in production. It adds **no**
+tool, no prompt and no bypass — it makes properties the constitution already
+requires (Art. VII–X) actually **hold** in a real, multi-replica deployment, all
+inside the unchanged single `Runtime.call()` pipeline (Art. I).
+
+### Added
+
+- **Single release gate** (S8 M1): `make check` composes `lint` (`ruff check src
+  tests`) + `test` (`pytest`, incl. the contract tests) + `gitops-diff` (`deployer
+  diff`) and **exits non-zero** when any gate fails (FR-S8-010/012). It is the one
+  **host-agnostic** release entrypoint — the suite's CI is **Argo-native** (no
+  GitHub Actions / GitLab CI / Jenkins) — and is enforceable in-repo via a
+  `pre-push` hook (`make hooks`), so the gate is not left to memory (FR-S8-011/013).
+- **Shared rate-limit store** (S8 M3): a `RateLimitStore` seam behind the limiter;
+  the **in-process** store stays the single-replica/dev default, and production
+  selects a **shared** backend (`LUBAN_CI_MCP_RATE_LIMIT_STORE=redis`) so a
+  caller's limit holds **across replicas** instead of being multiplied by the
+  replica count (FR-S8-030). The guard stays coarse and **fail-closed** on store
+  outage.
+- **Server-derived idempotency key** (S8 M3): a mutating invocation's key is now
+  **required or server-derived** — when the caller omits one the server derives it
+  from the resolved invocation (principal, tool, target, bound arguments), so a
+  retry, including a cross-replica retry, maps to the **same `Operation`** and
+  cannot double-submit (FR-S8-032).
+- **Day-2 runbooks** (S8 M4): the `docs/ops/runbooks/` set the taxonomy promised —
+  server unavailable, ArgoCD drift, stuck operation, denied call, bad rollout —
+  with an index, each naming symptom / check / recovery (FR-S8-040/041).
+- **Production-hardening reference** (S8 M6):
+  [production-hardening.md](docs/reference/production-hardening.md) documents the
+  release gate, the digest model, the cross-replica state model and the runbooks
+  (FR-S8-060).
+
+### Changed
+
+- **Deploys pin an immutable digest, not a mutable tag** (S8 M2): the deployer
+  model, the render and the GitOps tree reference `repo@sha256:…` captured from the
+  pushed artifact (`scripts/image-digest.sh`, invoked by `make push-quay`), so a tag
+  repush cannot silently change what a pod runs and promotion is of **bits**, not of
+  a movable name (FR-S8-020/021/022). `snd` and `prd` both deploy a digest.
+- **`policy-center` approval provider selected in production** (S8 M3):
+  `LUBAN_CI_MCP_APPROVAL_PROVIDER=policy-center` externalizes approval state so a
+  pending approval is **durable** across a pod restart and visible across replicas;
+  a provider outage **fails closed** (deny, submit nothing) (FR-S8-031).
+- New configuration is environment-driven under `LUBAN_CI_MCP_*` (and the deployer
+  model) with **safe defaults** that preserve today's behaviour when unset
+  (FR-S8-050). The tool catalog is **unchanged** — S8 adds no capability.
+
+> Live acceptance (S8 M5) passed on `orbstack` `snd` at **>1 replica**: `make check`
+> failed a deliberately-broken lint / drift change and passed a clean one; the
+> deployed manifest and GitOps tree pinned a digest equal to the pushed artifact and
+> to both pods' `imageID`; a burst across two replicas was denied at the configured
+> limit (20), not replica-count × limit; a `require_approval` call created one
+> durable `Approval` visible from the other replica and after both pods were
+> recreated, and a `policy-center` outage denied and submitted nothing; a repeated
+> mutating call (with and without a caller key) mapped to a single `Operation` with
+> no double-submit; and the runbooks exist and are linked from the docs index. See
+> the [S8 stage spec](docs/spec/stages/s8-production-hardening/spec.md) and the
+> [production-hardening reference](docs/reference/production-hardening.md).
+
 ## \[0.5.0] - 2027-01-02
 
 Stage S7 (Guided flows) is **verified**: it delivers the last of the three

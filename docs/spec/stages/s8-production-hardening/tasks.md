@@ -3,7 +3,7 @@
 - **Stage:** S8
 - **Spec:** [S8 spec](spec.md)
 - **Plan:** [S8 plan](plan.md)
-- **Status:** In progress
+- **Status:** Verified
 
 Every task references the requirement(s) it satisfies. A task is done only when its "Done when" condition holds.
 
@@ -17,11 +17,11 @@ Status markers: ⬜ todo · 🚧 doing · ✅ done (see [Status tracking](../../
 | M2 — Immutable deploys | 3 | 3 |
 | M3 — Shared / externalized state | 4 | 4 |
 | M4 — Day-2 runbooks | 2 | 2 |
-| M5 — Acceptance | 0 | 6 |
-| M6 — Documentation & release | 0 | 2 |
-| **Overall** | **12** | **20** |
+| M5 — Acceptance | 6 | 6 |
+| M6 — Documentation & release | 2 | 2 |
+| **Overall** | **20** | **20** |
 
-The stage is **In progress**. M1–M4 and M6 are
+The stage is **Verified**. M1–M4 and M6 are
 implementation milestones; **M5** is the live acceptance (proved at >1 replica on
 `orbstack` `snd`).
 
@@ -61,16 +61,16 @@ implementation milestones; **M5** is the live acceptance (proved at >1 replica o
 
 | ID | Status | Task | Req | Done when |
 |---|---|---|---|---|
-| T-S8-050 | ⬜ | Prove `make check` fails a change that breaks lint, a test, or the drift gate, and passes a clean change. | AC-S8-001 | Verified (failing run + passing run). |
-| T-S8-051 | ⬜ | Prove the deployed manifest and the GitOps tree pin a digest that matches the artifact the gate verified. | AC-S8-002 | Verified. |
-| T-S8-052 | ⬜ | Prove the rate limit holds with more than one replica (denied at the configured limit, not replica-count × limit). | AC-S8-003 | Verified live at >1 replica. |
-| T-S8-053 | ⬜ | Prove a pending approval is durable across a pod restart and visible across replicas; a provider outage denies. | AC-S8-004 | Verified live. |
-| T-S8-054 | ⬜ | Prove a repeated mutating call (same or derived key) maps to the same `Operation` across replicas; no double-submit. | AC-S8-005 | Verified live. |
-| T-S8-055 | ⬜ | Prove the runbooks exist and are linked from the docs index. | AC-S8-006 | Verified. |
+| T-S8-050 | ✅ | Prove `make check` fails a change that breaks lint, a test, or the drift gate, and passes a clean change. | AC-S8-001 | Verified (failing run + passing run). |
+| T-S8-051 | ✅ | Prove the deployed manifest and the GitOps tree pin a digest that matches the artifact the gate verified. | AC-S8-002 | Verified. |
+| T-S8-052 | ✅ | Prove the rate limit holds with more than one replica (denied at the configured limit, not replica-count × limit). | AC-S8-003 | Verified live at >1 replica. |
+| T-S8-053 | ✅ | Prove a pending approval is durable across a pod restart and visible across replicas; a provider outage denies. | AC-S8-004 | Verified live. |
+| T-S8-054 | ✅ | Prove a repeated mutating call (same or derived key) maps to the same `Operation` across replicas; no double-submit. | AC-S8-005 | Verified live. |
+| T-S8-055 | ✅ | Prove the runbooks exist and are linked from the docs index. | AC-S8-006 | Verified. |
 
 ## M6 — Documentation & release
 
 | ID | Status | Task | Req | Done when |
 |---|---|---|---|---|
-| T-S8-060 | ⬜ | Document the hardening: the release gate and what each check protects, the immutable-deploy/digest model, the cross-replica state model, and the runbook set. | FR-S8-060 | Documented under `docs/`; `CHANGELOG.md` + `README.md` updated. |
-| T-S8-061 | ⬜ | Add the S8 row to product spec §10 and reference the runbook set from `docs/README.md`. | FR-S8-061 | Product spec + docs index reflect S8. |
+| T-S8-060 | ✅ | Document the hardening: the release gate and what each check protects, the immutable-deploy/digest model, the cross-replica state model, and the runbook set. | FR-S8-060 | Documented under `docs/`; `CHANGELOG.md` + `README.md` updated. |
+| T-S8-061 | ✅ | Add the S8 row to product spec §10 and reference the runbook set from `docs/README.md`. | FR-S8-061 | Product spec + docs index reflect S8. |

@@ -53,8 +53,10 @@ Writes are throttled **before** submit, per `(principal, tool)` (FR-S3.5-040/041
   structured reason (naming the limit and the retry window), records **one**
   audit event with `result_status: rate_limited`, and creates **no** workflow
   (AC-S3.5-004).
-- **In-process (v1).** The counter store is in-process (single replica);
-  the clock and store are injectable so tests are deterministic (FR-S3.5-042).
+- **Store.** The counter store defaults to **in-process** (single replica); the
+  clock and store are injectable so tests are deterministic (FR-S3.5-042). In
+  production a **shared store** is selected so the limit holds across replicas
+  (S8, FR-S8-030) — see [production hardening](production-hardening.md#31-rate-limit).
 
 ## Where they run
 

@@ -124,6 +124,7 @@ Full SDD increments (spec / plan / tasks) are authored per stage under `spec/sta
 | **S5 — AIOps integration** | Register behind the AIOps tool-gateway / mcp-broker; delegate policy to `policy-center`. |
 | **S6 — Build operations** | App-resolved build observability (status, logs, failure reason) plus a bounded `rebuild`/`retry` intent, reusing the existing webhook/dispatcher path; never submitting kpack directly. |
 | **S7 — Guided flows (prompts)** | The MCP **prompt** primitive (§7.3): catalog-driven guided flows that compose the existing governed tools (e.g. "promote app to prod", "onboard a dbt code location"). A prompt is **guidance, not an operation** — it adds no capability, no bypass, and no privilege. |
+| **S8 — Production hardening** | Delivery-only: a **hardening increment, not a capability** — no tool, prompt, or bypass is added. Makes the guarantees Articles VIII–X already name hold in a multi-replica production deployment: a single **host-agnostic release gate** (`make check` — lint + tests + GitOps drift, enforced in-repo), **immutable deploys** (the pushed artifact's **digest** pinned in the render and GitOps tree), **cross-replica state** (a shared rate-limit store, the `policy-center` approval provider selected in production, a required-or-server-derived idempotency key), and the promised **day-2 runbooks**. |
 
 ## 11. Contracts & versioning
 
@@ -140,7 +141,7 @@ Tool schemas have a single source of truth and are tied to the `luban-provisione
 The **product version** is independent of the document/schema versions above
 (the `- **Version:**` header on each spec is that document's own revision). The
 released product version is tracked in the root [`CHANGELOG.md`](../../CHANGELOG.md);
-the current release is **0.5.0** (image `quay.io/luban-ci/luban-ci-mcp:0.5.0`).
+the current release is **0.6.0** (image `quay.io/luban-ci/luban-ci-mcp:0.6.0`, pinned by digest).
 
 ## 12. Observability & audit
 
