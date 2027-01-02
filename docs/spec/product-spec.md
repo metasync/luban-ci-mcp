@@ -149,12 +149,17 @@ the current release is **0.6.0** (image `quay.io/luban-ci/luban-ci-mcp:0.6.0`, p
 - Every invocation emits an **OpenTelemetry span**, using the same conventions as the rest of Luban.
 - Operation lifecycle events flow to the shared observability stack so an agent's action is traceable end to end.
 
-## 13. Open questions
+## 13. Questions & resolutions
 
-1. Single-cluster v1 vs. cluster-aware from the start (design must support both).
-2. v1 approval mechanism shape (interactive vs. policy config) and its mapping to `policy-center` later.
-3. Tenant → principal mapping source (Keycloak groups vs. ArgoCD `AppProject` bindings vs. a new registry).
-4. Whether build triggering is exposed in v1 at all, given it overlaps the webhook path.
+The four questions carried during v1 were resolved during delivery; **none remains
+open for the v1 surface**.
+
+| Question | Resolution |
+|---|---|
+| Single-cluster v1 vs. cluster-aware from the start | **Cluster-aware (S4).** Every `Operation` carries a `target_cluster`, resolved fail-closed from the registered cluster map ∩ the caller's grants — never a raw argument; submit/poll/cancel route to the resolved cluster's API server under the caller's own identity. Adding a cluster is a registration step, not a refactor. |
+| v1 approval mechanism shape (interactive vs. policy config), and its mapping to `policy-center` later | **Policy config, not interactive (S5, S8).** The run-time `PolicyDecisionProvider` returns `allow` / `deny` / `require_approval`; a `require_approval` outcome creates an asynchronous `Approval` (**held** — nothing submitted) rather than a tool call. The production approval provider is `policy-center` (durable, cross-replica, fail-closed on outage). Approval is **opt-in per policy** — the shipped `policy.json` carries no `require_approval` rule, so v1 does not gate by default (§8). |
+| Tenant → principal mapping source (Keycloak groups vs. ArgoCD `AppProject` bindings vs. a new registry) | **Signed token claims (S1, S4).** The caller's tenant / environment / cluster grants arrive as token claims (`luban_tenants` / `luban_environments` / `luban_clusters`, issued by the identity provider) with config defaults for local/dev; the server narrows every read to those grants (coarse, fail-closed) and the platform remains the authorization source of truth (Art. II). The *tenant inventory* surfaced by `list_tenants` is discovered from ArgoCD `AppProject`s — discovery, not authorization. |
+| Whether build triggering is exposed in v1 at all, given it overlaps the webhook path | **Yes, as a bounded intent (S6).** `rebuild_app` (`mutating_snd`, `operation_kind: webhook`) re-emits the existing CI webhook / dispatcher path — so supersede/dedup run unchanged inside Luban CI — and returns an `Operation`; build observability (`list_builds` / `get_build` / `get_build_logs`) is read-only. The server never submits kpack and holds no CI credential. |
 
 ## 14. Product-level acceptance
 
