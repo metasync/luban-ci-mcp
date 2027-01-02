@@ -198,6 +198,27 @@ def _append_header(api_client: Any, name: str, value: str) -> None:
         api_client.default_headers[name] = [existing, value]
 
 
+# Argo's step container; its `main` container carries the step's own output.
+_LOG_CONTAINER = "main"
+
+
+def _log_container(pod: Any) -> str | None:
+    """The container whose logs represent a workflow pod's output (FR-S6-022).
+
+    Argo runs an executor pod with several containers (the step's ``main`` plus
+    the executor's ``init``/``wait``), so reading the pod's logs without naming a
+    container is rejected by the API. Prefer ``main``; otherwise fall back to the
+    pod's sole container. Returns ``None`` when the pod reports no containers (a
+    fake/incomplete object), leaving the API default in place.
+    """
+    containers = getattr(getattr(pod, "spec", None), "containers", None) or []
+    names = [getattr(container, "name", None) for container in containers]
+    names = [name for name in names if name]
+    if not names:
+        return None
+    return _LOG_CONTAINER if _LOG_CONTAINER in names else names[0]
+
+
 SERVICE_ACCOUNT_DIR = "/var/run/secrets/kubernetes.io/serviceaccount"
 
 
@@ -242,6 +263,10 @@ class PlatformClient(Protocol):
     ) -> list[dict[str, Any]]: ...
 
     def get_workflow(self, namespace: str, name: str) -> dict[str, Any]: ...
+
+    def get_workflow_logs(
+        self, namespace: str, name: str, *, tail_lines: int | None = None
+    ) -> str: ...
 
     def create_workflow(self, namespace: str, manifest: dict[str, Any]) -> dict[str, Any]: ...
 
@@ -387,6 +412,44 @@ class KubernetesPlatformClient:
             "workflows",
             name,
         )
+
+    def get_workflow_logs(
+        self, namespace: str, name: str, *, tail_lines: int | None = None
+    ) -> str:
+        """Concatenate the logs of a workflow's pods, tail-bounded (FR-S6-022).
+
+        A build's logs live on the pods the workflow run created; the client
+        reads them through the same per-cluster, caller-presenting connection as
+        every other read — no kpack/CI credential is involved (FR-S6-042).
+
+        An Argo pod runs more than one container (its `main` step container plus
+        the executor's `init`/`wait`), so the container to read is selected
+        explicitly rather than left to the API default (which errors for a
+        multi-container pod). The step's own output is the `main` container.
+        """
+        pods = self._call(
+            self._core.list_namespaced_pod,
+            namespace,
+            label_selector=f"workflows.argoproj.io/workflow={name}",
+        )
+        chunks: list[str] = []
+        for pod in pods.items:
+            pod_name = pod.metadata.name
+            container = _log_container(pod)
+            kwargs = {} if container is None else {"container": container}
+            try:
+                chunks.append(
+                    self._call(
+                        self._core.read_namespaced_pod_log,
+                        pod_name,
+                        namespace,
+                        tail_lines=tail_lines,
+                        **kwargs,
+                    )
+                )
+            except TargetNotFound:
+                continue
+        return "\n".join(chunk for chunk in chunks if chunk)
 
     def create_workflow(self, namespace: str, manifest: dict[str, Any]) -> dict[str, Any]:
         return self._call(

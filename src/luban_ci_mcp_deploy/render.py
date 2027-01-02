@@ -94,10 +94,16 @@ def render(config: DeployConfig) -> list[RenderedFile]:
         context = {**base_context, "env_name": env_name, "env": environment}
 
         for name, text in _iter_templates(_OVERLAY_DIR):
+            content = _render_one(name, text, context)
+            # A template may opt out of an environment entirely (e.g. a grant
+            # that only applies to a sandbox): a blank render emits no file, so
+            # the overlay's kustomization need not list it for every env.
+            if not content.strip():
+                continue
             files.append(
                 RenderedFile(
                     path=f"overlays/{env_name}/{_output_name(name, context)}",
-                    content=_render_one(name, text, context),
+                    content=content,
                 )
             )
 

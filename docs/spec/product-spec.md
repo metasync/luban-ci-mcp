@@ -122,6 +122,7 @@ Full SDD increments (spec / plan / tasks) are authored per stage under `spec/sta
 | **S3.5 — Governed prod** | The remainder of the original S3: promote→prd, `mutating_prod`/`destructive`, run-time authorization, rate limiting, per-principal identity, audit hardening. |
 | **S4 — Multi-cluster** | Cluster dimension end to end. |
 | **S5 — AIOps integration** | Register behind the AIOps tool-gateway / mcp-broker; delegate policy to `policy-center`. |
+| **S6 — Build operations** | App-resolved build observability (status, logs, failure reason) plus a bounded `rebuild`/`retry` intent, reusing the existing webhook/dispatcher path; never submitting kpack directly. |
 
 ## 11. Contracts & versioning
 
@@ -138,7 +139,7 @@ Tool schemas have a single source of truth and are tied to the `luban-provisione
 The **product version** is independent of the document/schema versions above
 (the `- **Version:**` header on each spec is that document's own revision). The
 released product version is tracked in the root [`CHANGELOG.md`](../../CHANGELOG.md);
-the current release is **0.3.0** (image `quay.io/luban-ci/luban-ci-mcp:0.3.0`).
+the current release is **0.4.2** (image `quay.io/luban-ci/luban-ci-mcp:0.4.2`).
 
 ## 12. Observability & audit
 

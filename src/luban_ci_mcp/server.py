@@ -696,6 +696,103 @@ def build_server(settings: Settings, *, runtime: Runtime | None = None) -> MCPSe
             git_provider=git_provider,
         )
 
+    # -- S6 build operations (FR-S6-020 … FR-S6-051) ---------------------
+    # An application's CI build stream is read and (re)triggered through the same
+    # Runtime.call() pipeline (Art. I). The CI namespace, cluster, repository URL
+    # and credential secret are all resolved server-side; the caller supplies only
+    # the app name (and, for a rebuild, an optional ref or prior build). The
+    # trigger re-emits the CI dispatcher entry point — never kpack (Art. III).
+
+    @server.tool(
+        name="list_builds",
+        title="List builds",
+        description=(
+            "List an application's CI build runs (its build stream) within the "
+            "caller's tenant scope, resolved server-side from the app's CI "
+            "namespaces. History is best-effort; each build carries its phase, "
+            "revision and a machine-readable failure reason on failure."
+        ),
+    )
+    async def list_builds(
+        app: str,
+        cluster: str | None = None,
+        limit: int | None = None,
+    ) -> dict:
+        identity = _current_identity(settings)
+        return await runtime.call(
+            "list_builds", identity, _arguments(app=app, cluster=cluster, limit=limit)
+        )
+
+    @server.tool(
+        name="get_build",
+        title="Get build",
+        description=(
+            "Return a single CI build run of an application by name, within the "
+            "caller's tenant scope, with its phase and a machine-readable failure "
+            "reason when it failed. Resolved server-side from the app's CI build "
+            "stream."
+        ),
+    )
+    async def get_build(app: str, build: str, cluster: str | None = None) -> dict:
+        identity = _current_identity(settings)
+        return await runtime.call(
+            "get_build", identity, _arguments(app=app, build=build, cluster=cluster)
+        )
+
+    @server.tool(
+        name="get_build_logs",
+        title="Get build logs",
+        description=(
+            "Return a build's logs, bounded to a tail with a server-side cap, so a "
+            "failure can be diagnosed without an unbounded payload. Resolved "
+            "server-side from the app's CI build stream within the caller's tenant "
+            "scope."
+        ),
+    )
+    async def get_build_logs(
+        app: str,
+        build: str,
+        cluster: str | None = None,
+        tail_lines: int | None = None,
+    ) -> dict:
+        identity = _current_identity(settings)
+        return await runtime.call(
+            "get_build_logs",
+            identity,
+            _arguments(app=app, build=build, cluster=cluster, tail_lines=tail_lines),
+        )
+
+    @server.tool(
+        name="rebuild_app",
+        title="Rebuild application",
+        description=(
+            "Re-emit the CI webhook/dispatcher path for an application to rebuild "
+            "its image, optionally at a git ref or retrying a prior build's "
+            "revision. The repository URL, provider, credential secret and CI "
+            "namespace are resolved server-side. Returns an Operation; the server "
+            "never submits kpack and inherits the dispatcher's supersede/dedup."
+        ),
+    )
+    async def rebuild_app(
+        project: str,
+        app: str,
+        ref: str | None = None,
+        build: str | None = None,
+        cluster: str | None = None,
+        dry_run: bool = False,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        return await _invoke_write(
+            "rebuild_app",
+            project=project,
+            cluster=cluster,
+            dry_run=dry_run,
+            idempotency_key=idempotency_key,
+            app=app,
+            ref=ref,
+            build=build,
+        )
+
     @server.custom_route("/healthz", methods=["GET"])
     async def healthz(request: Request) -> JSONResponse:  # noqa: ARG001
         return JSONResponse({"status": "ok", "version": settings.version})

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://luban.metasync.cc/schemas/luban-ci-mcp/build.schema.json",
+  "title": "Luban CI build operations",
+  "description": "An app-resolved view of an application's CI build stream (FR-S6-020/021/022). Builds are resolved server-side from the CI build stream within the caller's tenant scope; nothing here is caller-supplied.",
+  "$ref": "#/$defs/BuildHistory",
+  "$defs": {
+    "BuildSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "namespace", "app", "phase"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The CI build run's name (the operation id to poll)."
+        },
+        "namespace": { "type": "string", "minLength": 1 },
+        "app": { "type": "string", "minLength": 1 },
+        "phase": {
+          "type": "string",
+          "description": "CI build phase (Pending, Running, Succeeded, Failed, Error, …)."
+        },
+        "revision": {
+          "type": ["string", "null"],
+          "description": "The git revision (commit) the build ran at, when known."
+        },
+        "run_ref": {
+          "type": ["string", "null"],
+          "description": "The CI commit-stream identifier (the app+ref supersede key), when known."
+        },
+        "started_at": { "type": ["string", "null"], "format": "date-time" },
+        "finished_at": { "type": ["string", "null"], "format": "date-time" },
+        "failure_reason": {
+          "type": ["string", "null"],
+          "description": "A machine-readable reason the build failed, when it failed (FR-S6-021)."
+        },
+        "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "BuildHistory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["app", "items", "best_effort"],
+      "properties": {
+        "app": { "type": "string", "minLength": 1 },
+        "namespaces": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The server-resolved CI namespaces searched within the caller's tenant scope (FR-S6-023)."
+        },
+        "items": { "type": "array", "items": { "$ref": "#/$defs/BuildSummary" } },
+        "best_effort": {
+          "type": "boolean",
+          "description": "Build history is TTL-bounded and best-effort; it is not durable."
+        }
+      }
+    },
+    "BuildLogs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["app", "namespace", "build", "tail_lines", "logs"],
+      "properties": {
+        "app": { "type": "string", "minLength": 1 },
+        "namespace": { "type": "string", "minLength": 1 },
+        "build": { "type": "string", "minLength": 1 },
+        "tail_lines": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The bound (server-capped) applied to the returned logs (FR-S6-022)."
+        },
+        "logs": { "type": "string" }
+      }
+    }
+  }
+}

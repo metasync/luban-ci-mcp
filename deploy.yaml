@@ -16,7 +16,7 @@ image:
   registry: quay.io
   namespace: luban-ci
   name: luban-ci-mcp
-  tag: "0.3.0"
+  tag: "0.4.2"
 
 gitops:
   repo: https://github.com/metasync/luban-ci-mcp-gitops.git
@@ -50,7 +50,7 @@ environments:
   snd:
     namespace: snd-luban-ci-mcp
     host: snd-luban-ci-mcp.apps.k8s.orb.local
-    tag: "0.3.0"
+    tag: "0.4.2"
     replicas: 1
     app_config:
       LUBAN_CI_MCP_OTEL_SERVICE_NAME: luban-ci-mcp-snd
@@ -61,6 +61,16 @@ environments:
       LUBAN_CI_MCP_DEFAULT_ENVIRONMENTS: '["snd"]'
       LUBAN_CI_MCP_DEFAULT_CLUSTERS: '["snd"]'
       LUBAN_CI_MCP_DEFAULT_ROLES: '["platform:admin"]'
+      # This dev cluster's `luban-config` still carries the legacy `cluster_map`
+      # key rather than the S4-reshaped `cluster_registry`; point the server at it
+      # (see the S4/S5 note above). Without it, no cluster resolves.
+      LUBAN_CI_MCP_CLUSTER_REGISTRY_KEY: cluster_map
+    # Sandbox runs auth-disabled, so the S4 per-cluster impersonation path
+    # presents this one synthetic development identity to the cluster. Granting
+    # the server SA the ability to impersonate it (and the identity the read
+    # RBAC) is what lets any per-cluster call resolve here (register-cluster.md
+    # §5). Omitted for prd, which authenticates real Keycloak principals.
+    impersonate_caller: local-dev
     sync:
       automated: true
       prune: true
@@ -68,7 +78,7 @@ environments:
   prd:
     namespace: prd-luban-ci-mcp
     host: luban-ci-mcp.apps.metasync.cc
-    tag: "0.3.0"
+    tag: "0.4.2"
     replicas: 2
     app_config:
       LUBAN_CI_MCP_OTEL_SERVICE_NAME: luban-ci-mcp-prd

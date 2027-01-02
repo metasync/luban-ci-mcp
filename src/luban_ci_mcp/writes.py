@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from .contracts import IdentityContext, Precondition, RenderPlan, Target
-from .identity import effective_target, principal_key
+from .identity import AuthorizationError, effective_target, principal_key
 from .operations import (
     CLUSTER_LABEL,
     ENVIRONMENT_LABEL,
@@ -30,6 +30,7 @@ from .operations import (
 )
 from .platform import TargetRejected, resolve_cluster
 from .readiness import require_platform_ready
+from .tenancy import slugify_dns_label
 
 if TYPE_CHECKING:  # pragma: no cover
     from .capabilities import Runtime
@@ -219,6 +220,102 @@ def _promote_params(
     }
 
 
+def _rebuild_app_name(arguments: dict[str, Any]) -> str:
+    app = arguments.get("app") or arguments.get("app_name")
+    if not app:
+        raise TargetRejected("an 'app' is required")
+    return str(app)
+
+
+def _git_provider_from_url(repo_url: str) -> str:
+    """Infer the CI provider from a repository URL (server-side, never caller-set)."""
+    host = repo_url.lower()
+    if any(marker in host for marker in ("visualstudio.com", "dev.azure.com")):
+        return "azure"
+    return "github"
+
+
+def _resolve_build_repo_url(
+    runtime: "Runtime",
+    identity: IdentityContext,
+    arguments: dict[str, Any],
+    project: str,
+    app: str,
+) -> str:
+    """Resolve an app's repository URL server-side from the registry (FR-S6-043).
+
+    The ArgoCD Application (``<env>-<project>-<app>``) records the app's source
+    repository, so the caller supplies only the ``app`` — never a URL. A caller
+    from project X cannot resolve project Y's app because the tenant check in
+    :func:`_rebuild_params` runs first.
+    """
+    target = _target(arguments)
+    environment = _environment(target, arguments)
+    client = runtime.platform_client(_resolve_cluster(runtime, identity, arguments))
+    wanted = (
+        f"{environment}-{slugify_dns_label(project)}-{slugify_dns_label(app)}"
+    )
+    for application in client.list_applications(runtime.settings.platform_argocd_namespace):
+        metadata = application.get("metadata") or {}
+        if metadata.get("name") != wanted:
+            continue
+        source = (application.get("spec") or {}).get("source") or {}
+        repo_url = source.get("repoURL")
+        if repo_url:
+            return str(repo_url)
+    raise TargetRejected(f"no repository coordinates are registered for app '{app}'")
+
+
+def _rebuild_params(
+    runtime: "Runtime", identity: IdentityContext, target: Target | None, arguments: dict
+) -> dict[str, str]:
+    """Bounded dispatcher parameters, resolved server-side (FR-S6-011/043).
+
+    The caller supplies **intent** only — an ``app`` plus an optional ``ref`` (a
+    rebuild) or a prior ``build`` (a retry). The repository URL, the git
+    provider, the credential Secret, the namespace and the ``git_ref → revision``
+    mapping are resolved server-side; no URL, namespace, revision or secret is
+    accepted (Art. VIII). A caller outside the project is refused before any
+    coordinate is resolved (Art. I).
+    """
+    settings = runtime.settings
+    project = _project(target, arguments)
+    if project not in identity.tenant_grants:
+        raise AuthorizationError(
+            f"principal '{identity.subject}' is not authorized for project '{project}'"
+        )
+    app = _rebuild_app_name(arguments)
+
+    repo_url = _resolve_build_repo_url(runtime, identity, arguments, project, app)
+    # The provider is derived from the resolved repository URL, never the caller:
+    # no free-form value may reach the submission (FR-S6-043/031).
+    provider = _git_provider_from_url(repo_url)
+    git_ref = _str(arguments, "ref", "") or settings.build_default_git_ref
+
+    # A retry pins the prior build's revision; a plain rebuild re-runs the app's
+    # latest build revision for its app+ref stream. Either way the revision is
+    # resolved server-side — the caller names an app/build, never a revision
+    # (FR-S6-031/043). The dispatcher requires a concrete revision, so a stream
+    # with no recorded build is refused here rather than submitted to fail.
+    from .builds import resolve_build_revision, resolve_stream_revision
+
+    cluster = _resolve_cluster(runtime, identity, arguments)
+    build = arguments.get("build")
+    if build:
+        revision = resolve_build_revision(runtime, identity, app, str(build), cluster)
+    else:
+        revision = resolve_stream_revision(runtime, identity, app, git_ref, cluster)
+
+    return {
+        "repo_url": repo_url,
+        "revision": revision,
+        "app_name": app,
+        "git_ref": git_ref,
+        "git_provider": provider,
+        "git_creds_secret": settings.build_git_creds_secret,
+    }
+
+
 @dataclass(frozen=True)
 class WriteSpec:
     """A mutating capability: the template it submits and its parameter builder."""
@@ -232,6 +329,10 @@ class WriteSpec:
     # cluster-scoped; the reference must carry ``clusterScope`` for Argo to find
     # it (FR-S3.5-010, Art. III).
     cluster_scope: bool = False
+    # Name of the ``Settings`` attribute holding the WorkflowTemplate to submit,
+    # when the entry point is configuration-driven rather than fixed (FR-S6-051).
+    # The dispatcher entry point re-emitted by ``rebuild_app`` is one such case.
+    template_setting: str | None = None
 
 
 # The declared precondition that a project-scoped write needs a bootstrapped
@@ -299,6 +400,16 @@ WRITE_SPECS: dict[str, WriteSpec] = {
         # submission's ``workflowTemplateRef`` must be cluster-scoped.
         cluster_scope=True,
     ),
+    # FR-S6-011: the trigger re-emits the CI **dispatcher** entry point — the
+    # same WorkflowTemplate the GitHub sensor drives — so the CI pipeline and its
+    # supersede/dedup run unchanged. The entry point is configuration-driven
+    # (FR-S6-051); the server never submits kpack (Art. III).
+    "rebuild_app": WriteSpec(
+        template="",
+        steps=("dispatch-build",),
+        build=_rebuild_params,
+        template_setting="build_dispatch_template",
+    ),
 }
 
 
@@ -325,9 +436,13 @@ def render_submission(
     parameters = spec.build(runtime, identity, target, arguments)
     cluster = _resolve_cluster(runtime, identity, arguments)
     labels = _labels(runtime, identity, target, tool, arguments, cluster=cluster)
+    # A configuration-driven entry point (the re-emitted dispatcher) resolves its
+    # template from settings, so no template name is hardcoded and no caller value
+    # can override it (FR-S6-051, Art. VIII).
+    template = str(getattr(runtime.settings, spec.template_setting)) if spec.template_setting else spec.template
     return WorkflowSubmission(
         tool=tool,
-        template=spec.template,
+        template=template,
         namespace=runtime.settings.workflow_submit_namespace,
         parameters=parameters,
         labels=labels,

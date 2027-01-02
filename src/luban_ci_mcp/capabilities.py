@@ -18,6 +18,7 @@ from .approvals import (
     InMemoryApprovalProvider,
     PolicyCenterApprovalProvider,
 )
+from .builds import BUILD_READ_HANDLERS
 from .catalog import Catalog, CatalogEntry, load_catalog
 from .config import Settings
 from .contracts import (
@@ -91,6 +92,7 @@ HANDLERS: dict[str, Handler] = {
     "whoami": _whoami,
     "get_operation": _get_operation,
     **READ_HANDLERS,
+    **BUILD_READ_HANDLERS,
     **WRITE_HANDLERS,
 }
 

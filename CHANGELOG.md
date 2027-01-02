@@ -5,6 +5,93 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## \[0.4.2] - 2027-01-02
+
+### Fixed
+
+- **`get_build_logs` reads a multi-container workflow pod.** An Argo build pod
+  runs more than one container (the step's `main` plus the executor's
+  `init`/`wait`), so reading the pod's logs without naming a container was
+  rejected by the API (`a container name must be specified …`). The read now
+  selects the `main` step container explicitly (FR-S6-022).
+
+### Security
+
+- **Read RBAC grants workflow pod logs.** The read `ClusterRole` now carries the
+  minimum needed to read a build's logs — `pods` (`get`/`list`/`watch`) and
+  `pods/log` (`get`) — so `get_build_logs` resolves within the caller's tenant
+  scope instead of failing on `pods is forbidden` (FR-S6-030, AC-S6-002). No
+  `secrets` access is added and no new mutating verb is introduced (Art. V).
+
+## \[0.4.1] - 2027-01-02
+
+### Fixed
+
+- **`rebuild_app` no longer submits an empty revision.** A plain rebuild now
+  resolves the `git_ref → revision` mapping **server-side from the app's CI build
+  stream** — the `luban-revision` label of the app's latest `app+ref` build,
+  read through the existing per-cluster read client — instead of sending
+  `revision: ""`, which the CI dispatcher rejected (`Error: revision arg is
+  required`). The server holds no git credential and queries no external host
+  (Art. III/V). A stream with no build yet has nothing to rebuild and is refused
+  with a machine-readable reason rather than submitting a doomed workflow
+  (FR-S6-043; S6 spec §8 decision 8).
+
+## \[0.4.0] - 2027-01-02
+
+Stage S6 (Build operations) is **in progress** — the contract, catalog,
+observability and trigger milestones (M1–M5) and the documentation milestone
+(M7) have landed; the live acceptance milestone (M6) remains pending a redeployed
+image and a real CI build stream. S6 completes the v1 surface by exposing the last
+verb family the product spec names — **build operations** (product spec §7.2,
+§7.4) — without re-implementing any of it: the server **re-emits the existing CI
+webhook/dispatcher entry point** and **observes the build stream the platform
+already produces**, behind the **same** `Runtime.call()` pipeline and the **same**
+tool catalog.
+
+### Added
+
+- **Build observability** (S6 M2): three `read_only` reads — `list_builds`,
+  `get_build`, `get_build_logs` — resolve an app's **CI build stream** server-side
+  and return its builds, a single build's status/phase, and a **machine-readable
+  failure reason** (`build_failed`, `superseded`) on a failed build. Logs are
+  returned **bounded** (a caller tail clamped to a server cap). The app, its
+  repository coordinates and its CI namespace are resolved server-side from the
+  registry; a caller supplies only an `app` and reads are tenant- and
+  cluster-scoped (FR-S6-020…023, Art. I, VIII).
+- **Bounded build trigger** (S6 M3): a single `rebuild_app` verb (`mutating_snd`,
+  `operation_kind: webhook`) expressing both **rebuild** (`app`, optional `ref`)
+  and **retry** (`app`, a prior `build` to re-pin its revision). It re-emits the
+  **dispatcher entry point** the GitHub webhook drives — so the CI pipeline, its
+  **supersede/dedup** semantics and the kpack submission all run unchanged inside
+  Luban CI under its own ServiceAccount — and returns an asynchronous
+  **`Operation`** through the existing `render_submission`/`OperationBackend.submit`
+  seam. The server **never** submits a kpack object and holds **no** kpack/CI
+  credential (FR-S6-010…012, FR-S6-030…032, Art. III, IV, V).
+- **Versioned build contract** (S6 M1/M5): `shared/contracts/schemas/build.schema.json`
+  (`BuildSummary` / `BuildHistory` / `BuildLogs`), contract-tested; the trigger
+  reuses the Article IV `operation.schema.json`; the catalog's reserved
+  `operation_kind: webhook` is now **populated** and the `Operation` lifecycle is
+  unchanged (FR-S6-050, Art. VII).
+- **Build settings** (S6 M5): environment-driven `LUBAN_CI_MCP_BUILD_*` keys —
+  stream/label resolution (`build_app_label`, `build_revision_label`,
+  `build_supersede_key_label`), the dispatcher entry point
+  (`build_dispatch_template`), the credential secret (`build_git_creds_secret`),
+  the default ref (`build_default_git_ref`) and the log bound
+  (`build_log_default_lines` / `build_log_max_lines`) — all with safe defaults;
+  nothing is hardcoded (FR-S6-051).
+- **Reference** (S6 M7): [build-operations.md](docs/reference/build-operations.md)
+  documents the read surface, the trigger, **intent-vs-parameters**, the
+  reuse-the-dispatcher constraint, supersede/dedup and the configuration keys
+  (FR-S6-070).
+
+### Changed
+
+- The tool catalog grows from 20 to 24 tools (three `k8s_read` reads and one
+  `webhook` write), all governed through the single `Runtime.call()` pipeline;
+  the trigger is rate-limited on the write, and every build invocation still
+  emits exactly one audit event and one span (FR-S6-040/041/060, Art. I, IX, X).
+
 ## \[0.3.0] - 2027-01-01
 
 Stage S5 (AIOps integration) is **verified**: the broker-registration,

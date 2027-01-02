@@ -1,5 +1,5 @@
 {
-  "catalog_version": "0.5.0",
+  "catalog_version": "0.6.0",
   "tools": [
     {
       "name": "whoami",
@@ -246,7 +246,8 @@
               "setup_dagster_dbt_code_location",
               "register_location",
               "register_platform",
-              "promote"
+              "promote",
+              "rebuild_app"
             ]
           },
           "project": { "type": "string" },
@@ -586,6 +587,107 @@
           "cluster": { "type": "string" },
           "git_organization": { "type": "string" },
           "git_provider": { "type": "string", "enum": ["github", "azure", "ado"] },
+          "dry_run": { "type": "boolean", "default": false },
+          "idempotency_key": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "operation.schema.json" }
+    },
+    {
+      "name": "list_builds",
+      "kind": "tool",
+      "title": "List builds",
+      "description": "List an application's CI build runs (its build stream) within the caller's tenant scope, resolved server-side from the app's CI namespaces. History is best-effort; each build carries its phase, revision and a machine-readable failure reason on failure.",
+      "risk_tier": "read_only",
+      "operation_kind": "k8s_read",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "any",
+      "mutates": [],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["app"],
+        "properties": {
+          "app": { "type": "string", "minLength": 1 },
+          "cluster": { "type": "string" },
+          "limit": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "result_schema": { "$ref": "build.schema.json#/$defs/BuildHistory" }
+    },
+    {
+      "name": "get_build",
+      "kind": "tool",
+      "title": "Get build",
+      "description": "Return a single CI build run of an application by name, within the caller's tenant scope, with its phase/steps and a machine-readable failure reason when it failed. Resolved server-side from the app's CI build stream.",
+      "risk_tier": "read_only",
+      "operation_kind": "k8s_read",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "any",
+      "mutates": [],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["app", "build"],
+        "properties": {
+          "app": { "type": "string", "minLength": 1 },
+          "build": { "type": "string", "minLength": 1 },
+          "cluster": { "type": "string" }
+        }
+      },
+      "result_schema": { "$ref": "build.schema.json#/$defs/BuildSummary" }
+    },
+    {
+      "name": "get_build_logs",
+      "kind": "tool",
+      "title": "Get build logs",
+      "description": "Return a build's logs, bounded to a tail with a server-side cap, so a failure can be diagnosed without an unbounded payload. Resolved server-side from the app's CI build stream within the caller's tenant scope.",
+      "risk_tier": "read_only",
+      "operation_kind": "k8s_read",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "any",
+      "mutates": [],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["app", "build"],
+        "properties": {
+          "app": { "type": "string", "minLength": 1 },
+          "build": { "type": "string", "minLength": 1 },
+          "cluster": { "type": "string" },
+          "tail_lines": { "type": "integer", "minimum": 1 }
+        }
+      },
+      "result_schema": { "$ref": "build.schema.json#/$defs/BuildLogs" }
+    },
+    {
+      "name": "rebuild_app",
+      "kind": "tool",
+      "title": "Rebuild application",
+      "description": "Re-emit the CI webhook/dispatcher path for an application to rebuild its image, optionally at a git ref or retrying a prior build's revision. Returns an Operation; the server never submits kpack and inherits the dispatcher's supersede/dedup.",
+      "risk_tier": "mutating_snd",
+      "operation_kind": "webhook",
+      "requires_approval": false,
+      "idempotent": true,
+      "tenant_scoped": true,
+      "environment_scope": "snd",
+      "mutates": ["git", "kubernetes"],
+      "arg_schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["project", "app"],
+        "properties": {
+          "project": { "type": "string", "minLength": 1 },
+          "app": { "type": "string", "minLength": 1 },
+          "ref": { "type": "string" },
+          "build": { "type": "string" },
+          "cluster": { "type": "string" },
           "dry_run": { "type": "boolean", "default": false },
           "idempotency_key": { "type": "string" }
         }

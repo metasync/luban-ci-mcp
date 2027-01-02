@@ -57,6 +57,13 @@ class Environment(BaseModel):
     replicas: int = 1
     app_config: dict[str, str] = Field(default_factory=dict)
     sync: Sync = Field(default_factory=Sync)
+    # A sandbox environment runs with authentication disabled, so every request
+    # is made by the single synthetic development identity. Under the S4
+    # per-cluster impersonation model that identity must be impersonated under
+    # the server SA and itself granted the read RBAC (register-cluster.md §5);
+    # naming it here renders those two env-scoped grants. Unset for any
+    # environment that authenticates real principals (e.g. prd).
+    impersonate_caller: str | None = None
 
     @field_validator("replicas")
     @classmethod

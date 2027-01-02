@@ -55,6 +55,7 @@ class FakePlatformClient:
         appprojects: dict[str, list[dict]] | None = None,
         configmaps: dict[tuple[str, str], dict] | None = None,
         namespaces: list[dict] | None = None,
+        logs: dict[tuple[str, str], str] | None = None,
     ) -> None:
         self._cluster_registry = (
             cluster_registry if cluster_registry is not None else {"snd": "https://snd.example"}
@@ -64,6 +65,7 @@ class FakePlatformClient:
         self._appprojects = appprojects or {}
         self._configmaps = configmaps or {}
         self._namespaces = namespaces or []
+        self._logs = logs or {}
         self.calls: list[tuple] = []
         self._created = 0
 
@@ -91,6 +93,17 @@ class FakePlatformClient:
             if (workflow.get("metadata") or {}).get("name") == name:
                 return workflow
         raise TargetNotFound(f"workflow '{name}' not found in '{namespace}'")
+
+    def get_workflow_logs(self, namespace: str, name: str, *, tail_lines: int | None = None) -> str:
+        self.calls.append(("get_workflow_logs", namespace, name, tail_lines))
+        text = self._logs.get((namespace, name))
+        if text is None:
+            raise TargetNotFound(f"workflow '{name}' not found in '{namespace}'")
+        if tail_lines is not None:
+            lines = text.splitlines()
+            if len(lines) > tail_lines:
+                return "\n".join(lines[-tail_lines:])
+        return text
 
     def create_workflow(self, namespace: str, manifest: dict) -> dict:
         self.calls.append(("create_workflow", namespace, manifest))

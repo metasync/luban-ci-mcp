@@ -151,6 +151,27 @@ class Settings(BaseSettings):
     # `links.workflow_url`/`links.logs_url` (FR-S2-011).
     workflow_ui_base_url: str | None = None
 
+    # --- S6 build surface (FR-S6-020 … FR-S6-051) ---
+    # The labels a CI build run carries, so an app's build stream is resolvable
+    # server-side (FR-S6-020). Label keys are configuration so a deployment can
+    # align them with the CI conventions.
+    build_app_label: str = "app"
+    build_revision_label: str = "luban-revision"
+    build_supersede_key_label: str = "luban-supersede-key"
+    # Bounded logs (FR-S6-022): the tail a caller gets by default, and the hard
+    # server-side cap no caller value can exceed.
+    build_log_default_lines: int = Field(default=200, ge=1)
+    build_log_max_lines: int = Field(default=2000, ge=1)
+    # The CI **dispatcher entry point** the trigger re-emits — the same
+    # WorkflowTemplate the GitHub sensor drives (FR-S6-011/051). Resolved
+    # server-side from configuration; no caller value can override it.
+    build_dispatch_template: str = "luban-pipeline-dispatcher-template"
+    # The Git credential Secret the dispatcher consumes; a server-side name, never
+    # a caller value (FR-S6-042/051).
+    build_git_creds_secret: str = "github-creds"
+    # The git ref a rebuild falls back to when the caller names none.
+    build_default_git_ref: str = "refs/heads/main"
+
     # --- S4 multi-cluster (FR-S4-010 … FR-S4-041) ---
     # The `luban-config` ConfigMap key holding the cluster registry (name →
     # descriptor). The registry is configuration, never caller-supplied
@@ -214,6 +235,11 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"schema directory not found: {self.schema_dir} "
                 "(set LUBAN_CI_MCP_SCHEMA_DIR in the container image)"
+            )
+        if self.build_log_default_lines > self.build_log_max_lines:
+            raise ValueError(
+                "LUBAN_CI_MCP_BUILD_LOG_DEFAULT_LINES must not exceed "
+                "LUBAN_CI_MCP_BUILD_LOG_MAX_LINES"
             )
         return self
 

@@ -3,9 +3,11 @@
 The dedicated ServiceAccount must never mutate anything beyond the single,
 narrowly-scoped workflow-submit verb. S0 shipped only a namespace Role; S1 added
 the read-only ClusterRole; S2 extends that same ClusterRole with `create` on
-`argoproj.io/workflows` only. This test asserts, on the shipped manifests, that
-no rule grants access to `secrets`, that the only mutating verb anywhere is
-`create` on `workflows`, and that every other rule stays read-only.
+`argoproj.io/workflows` only. S6 adds the minimum to read a build pod's logs
+(`pods` get/list/watch, `pods/log` get) with no `secrets` access. This test
+asserts, on the shipped manifests, that no rule grants access to `secrets`, that
+the only mutating verb anywhere is `create` on `workflows`, and that every other
+rule stays read-only.
 """
 
 from __future__ import annotations
@@ -28,6 +30,9 @@ READ_GROUP_RESOURCES = {
     ("argoproj.io", "appprojects"),
     ("", "configmaps"),
     ("", "namespaces"),
+    # S6: read a workflow pod's logs (FR-S6-022/030).
+    ("", "pods"),
+    ("", "pods/log"),
 }
 
 
@@ -134,3 +139,66 @@ def test_overlay_env_scopes_cluster_scoped_rbac(rendered_deploy: Path) -> None:
         assert binding["/metadata/name"] == expected_name
         assert binding["/subjects/0/namespace"] == namespace
         assert binding["/roleRef/name"] == expected_name
+
+
+def test_sandbox_renders_the_caller_impersonation_grant(rendered_deploy: Path) -> None:
+    """The auth-disabled sandbox names its one caller, so the deploy renders the
+    S4 impersonation grant scoped to that identity — and only there.
+
+    Two grants are required (register-cluster.md §5): the server SA may
+    impersonate the caller, and the caller itself holds the read RBAC. Neither is
+    broad: impersonation is scoped to the single caller name and the caller gets
+    exactly the env-scoped read ClusterRole.
+    """
+    snd = rendered_deploy / "overlays" / "snd"
+    documents = [
+        document
+        for document in yaml.safe_load_all((snd / "impersonation.yaml").read_text(encoding="utf-8"))
+        if document
+    ]
+
+    (impersonate_role,) = [
+        document
+        for document in documents
+        if document["kind"] == "ClusterRole"
+    ]
+    assert impersonate_role["rules"] == [
+        {
+            "apiGroups": [""],
+            "resources": ["users"],
+            "resourceNames": ["local-dev"],
+            "verbs": ["impersonate"],
+        }
+    ]
+
+    bindings = {
+        document["metadata"]["name"]: document
+        for document in documents
+        if document["kind"] == "ClusterRoleBinding"
+    }
+    impersonate_binding = bindings["luban-ci-mcp-impersonate-caller-snd"]
+    assert impersonate_binding["subjects"] == [
+        {"kind": "ServiceAccount", "name": "luban-ci-mcp-sa", "namespace": "snd-luban-ci-mcp"}
+    ]
+    assert impersonate_binding["roleRef"]["name"] == impersonate_role["metadata"]["name"]
+
+    caller_binding = bindings["luban-ci-mcp-read-caller-snd"]
+    assert caller_binding["subjects"] == [
+        {"kind": "User", "name": "local-dev", "apiGroup": "rbac.authorization.k8s.io"}
+    ]
+    assert caller_binding["roleRef"]["name"] == "luban-ci-mcp-read-snd"
+
+    snd_resources = yaml.safe_load((snd / "kustomization.yaml").read_text(encoding="utf-8"))[
+        "resources"
+    ]
+    assert "impersonation.yaml" in snd_resources
+
+
+def test_production_renders_no_impersonation_grant(rendered_deploy: Path) -> None:
+    """prd authenticates real principals, so it carries no sandbox grant."""
+    prd = rendered_deploy / "overlays" / "prd"
+    assert not (prd / "impersonation.yaml").exists()
+    prd_resources = yaml.safe_load((prd / "kustomization.yaml").read_text(encoding="utf-8"))[
+        "resources"
+    ]
+    assert "impersonation.yaml" not in prd_resources

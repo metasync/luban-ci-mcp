@@ -255,3 +255,58 @@ def test_from_in_cluster_uses_the_kubernetes_incluster_loader(monkeypatch) -> No
     assert loaded == ["loaded"]
     assert client._core == "core"
     assert client._custom == "custom"
+
+
+# -- workflow pod logs (FR-S6-022) -------------------------------------------
+
+
+class _FakeContainer:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+
+class _FakePod:
+    def __init__(self, name: str, containers: list[str] | None) -> None:
+        self.metadata = type("Meta", (), {"name": name})()
+        self.spec = (
+            None
+            if containers is None
+            else type("Spec", (), {"containers": [_FakeContainer(c) for c in containers]})()
+        )
+
+
+class _FakeLogCore:
+    def __init__(self, pods: list[_FakePod], logs: dict[str, str]) -> None:
+        self._pods = pods
+        self._logs = logs
+        self.reads: list[tuple] = []
+
+    def list_namespaced_pod(self, namespace: str, label_selector: str | None = None):  # noqa: ARG002
+        return type("Result", (), {"items": self._pods})()
+
+    def read_namespaced_pod_log(
+        self, name: str, namespace: str, *, tail_lines=None, container=None
+    ):  # noqa: ARG002
+        self.reads.append((name, container, tail_lines))
+        return self._logs.get(name, "")
+
+
+def test_log_container_prefers_main_then_sole_then_none() -> None:
+    from luban_ci_mcp.platform import _log_container
+
+    assert _log_container(_FakePod("p", ["init", "wait", "main"])) == "main"
+    assert _log_container(_FakePod("p", ["only"])) == "only"
+    assert _log_container(_FakePod("p", None)) is None
+
+
+def test_get_workflow_logs_reads_the_main_container_and_bounds_the_tail() -> None:
+    core = _FakeLogCore(
+        pods=[_FakePod("acceptance-build-bbbbbbbb", ["init", "wait", "main"])],
+        logs={"acceptance-build-bbbbbbbb": "error: build failed"},
+    )
+    client = _client(core)
+
+    text = client.get_workflow_logs("ci-dwt", "acceptance-build-bbbbbbbb", tail_lines=200)
+
+    assert text == "error: build failed"
+    assert core.reads == [("acceptance-build-bbbbbbbb", "main", 200)]

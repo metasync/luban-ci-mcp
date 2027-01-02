@@ -1,0 +1,55 @@
+{% if env.impersonate_caller %}
+# Sandbox caller-identity grants for the S4 per-cluster impersonation model.
+#
+# This environment runs with authentication disabled, so every request is made
+# by the single synthetic development identity named by `impersonate_caller`.
+# Under the S4 model each cluster request presents *that caller's* identity by
+# impersonating it under the server SA (FR-S4-030/031, register-cluster.md §5).
+# For a request to resolve, two grants are needed — both scoped to that one
+# identity, never cluster-admin, and never a shared broad credential (Art. V):
+#
+#   1. the server SA may impersonate the caller (`impersonate` on users/<caller>);
+#   2. the impersonated caller holds the read RBAC the operation needs
+#      (the same env-scoped read ClusterRole the server's own SA is bound to).
+#
+# The `prd` environment authenticates real principals and omits this, so no
+# impersonation grant is rendered for it.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ app }}-impersonate-caller-{{ env_name }}
+rules:
+  - apiGroups: [""]
+    resources: ["users"]
+    resourceNames: ["{{ env.impersonate_caller }}"]
+    verbs: ["impersonate"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ app }}-impersonate-caller-{{ env_name }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ app }}-sa
+    namespace: {{ env.namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ app }}-impersonate-caller-{{ env_name }}
+---
+# The impersonated caller reads exactly what the server reads (the env-scoped
+# read ClusterRole), and nothing more.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ app }}-read-caller-{{ env_name }}
+subjects:
+  - kind: User
+    name: {{ env.impersonate_caller }}
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: {{ app }}-read-{{ env_name }}
+{% endif %}

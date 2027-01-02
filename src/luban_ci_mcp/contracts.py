@@ -321,3 +321,53 @@ class PlatformStatus(_Model):
     bootstrapped_at: datetime | None = None
     source: Literal["marker", "workflow_history"]
     confidence: Literal["authoritative", "heuristic"]
+
+
+# --- S6 build payloads (FR-S6-020 … FR-S6-022) ----------------------------
+
+
+class BuildSummary(_Model):
+    """An app's CI build run (FR-S6-020/021).
+
+    Resolved server-side from the app's CI build stream — a workflow run labeled
+    with the app — within the caller's tenant scope. ``failure_reason`` is a
+    machine-readable code when the build failed (FR-S6-021).
+    """
+
+    name: str
+    namespace: str
+    app: str
+    phase: str
+    revision: str | None = None
+    run_ref: str | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    failure_reason: str | None = None
+    labels: dict[str, str] = Field(default_factory=dict)
+
+
+class BuildHistory(_Model):
+    """A best-effort window of an app's builds (FR-S6-020).
+
+    ``namespaces`` echoes the server-resolved CI namespaces searched within the
+    caller's tenant scope; history is TTL-bounded and not durable.
+    """
+
+    app: str
+    namespaces: list[str] = Field(default_factory=list)
+    items: list[BuildSummary] = Field(default_factory=list)
+    best_effort: bool = True
+
+
+class BuildLogs(_Model):
+    """A bounded view of a build's logs (FR-S6-022).
+
+    ``tail_lines`` echoes the (server-capped) bound actually applied, so a caller
+    can tell the payload was windowed.
+    """
+
+    app: str
+    namespace: str
+    build: str
+    tail_lines: int
+    logs: str

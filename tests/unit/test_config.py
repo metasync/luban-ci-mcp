@@ -169,3 +169,41 @@ def test_settings_select_the_delegating_providers() -> None:
     runtime = build_runtime(config)
     assert runtime.policy.name == "policy-center"
     assert runtime.approvals.name == "policy-center"
+
+
+# -- S6 build surface settings (FR-S6-051) ----------------------------------
+
+
+def test_build_settings_defaults_are_safe(settings: Settings) -> None:
+    """FR-S6-051: the build stream, dispatcher entry point and log cap are all
+    configuration with safe defaults — nothing is hardcoded in a handler."""
+    assert settings.build_app_label == "app"
+    assert settings.build_revision_label == "luban-revision"
+    assert settings.build_supersede_key_label == "luban-supersede-key"
+    assert settings.build_dispatch_template == "luban-pipeline-dispatcher-template"
+    assert settings.build_git_creds_secret == "github-creds"
+    assert settings.build_default_git_ref == "refs/heads/main"
+    assert settings.build_log_default_lines == 200
+    assert settings.build_log_max_lines == 2000
+
+
+def test_build_settings_are_environment_driven(monkeypatch) -> None:
+    """FR-S6-051: the entry point, log cap and labels come from configuration."""
+    monkeypatch.setenv("LUBAN_CI_MCP_BUILD_DISPATCH_TEMPLATE", "tenant-dispatcher")
+    monkeypatch.setenv("LUBAN_CI_MCP_BUILD_LOG_DEFAULT_LINES", "50")
+    monkeypatch.setenv("LUBAN_CI_MCP_BUILD_LOG_MAX_LINES", "500")
+    monkeypatch.setenv("LUBAN_CI_MCP_BUILD_APP_LABEL", "tenant-app")
+
+    settings = Settings()
+
+    assert settings.build_dispatch_template == "tenant-dispatcher"
+    assert settings.build_log_default_lines == 50
+    assert settings.build_log_max_lines == 500
+    assert settings.build_app_label == "tenant-app"
+
+
+def test_build_log_default_must_not_exceed_the_max() -> None:
+    """FR-S6-022: the default tail can never exceed the server-side cap."""
+    with pytest.raises(ValidationError) as excinfo:
+        Settings(build_log_default_lines=5000, build_log_max_lines=2000)
+    assert "BUILD_LOG_DEFAULT_LINES" in str(excinfo.value)

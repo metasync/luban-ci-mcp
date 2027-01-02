@@ -5,10 +5,13 @@
 # runs, the ArgoCD application inventory and tenant namespaces (FR-S1-010). S2
 # extends that same ClusterRole with the minimum workflow-submit verbs: `create`
 # (plus the already-granted get/list/watch) on `workflows`, and `get` on the
-# referenced `workflowtemplates` (FR-S2-020). No `secrets` access, and no
-# mutating verb on any resource beyond that one submit verb (Art. V, AC-S2-005).
-# The submitted workflow executes under Luban CI's own `luban-ci-sa`, which the
-# server never assumes or holds credentials for (FR-S2-021, AC-S2-011).
+# referenced `workflowtemplates` (FR-S2-020). S6 adds the minimum needed to read
+# a build's logs: `pods` (get/list/watch — to list the pods a workflow spawned by
+# the `workflows.argoproj.io/workflow` label) and `pods/log` (get — to read those
+# pods' logs) (FR-S6-030). No `secrets` access, and no mutating verb on any
+# resource beyond that one submit verb (Art. V, AC-S2-005). The submitted
+# workflow executes under Luban CI's own `luban-ci-sa`, which the server never
+# assumes or holds credentials for (FR-S2-021, AC-S2-011).
 #
 # The ClusterRole/ClusterRoleBinding below are named `{{ app }}-read` in the base
 # but each overlay renames them to `{{ app }}-read-<env>` (see
@@ -55,6 +58,16 @@ rules:
   - apiGroups: [""]
     resources: ["configmaps", "namespaces"]
     verbs: ["get", "list", "watch"]
+  # S6: read a workflow's pod logs (FR-S6-030). Listing the pods a workflow
+  # spawned (by the `workflows.argoproj.io/workflow` label) then reading the
+  # chosen pod's log is how `get_build_logs` tails a build (Art. III — the server
+  # reads the cluster, it never calls a build host).
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

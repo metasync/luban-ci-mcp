@@ -4,6 +4,9 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - ../../base
+{% if env.impersonate_caller %}
+  - impersonation.yaml
+{% endif %}
 
 namespace: {{ env.namespace }}
 
