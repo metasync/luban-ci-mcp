@@ -16,10 +16,10 @@ Status markers: ⬜ todo · 🚧 doing · ✅ done (see [Status tracking](../../
 | M1 — Release gate | 3 | 3 |
 | M2 — Immutable deploys | 3 | 3 |
 | M3 — Shared / externalized state | 4 | 4 |
-| M4 — Day-2 runbooks | 0 | 2 |
+| M4 — Day-2 runbooks | 2 | 2 |
 | M5 — Acceptance | 0 | 6 |
 | M6 — Documentation & release | 0 | 2 |
-| **Overall** | **10** | **20** |
+| **Overall** | **12** | **20** |
 
 The stage is **In progress**. M1–M4 and M6 are
 implementation milestones; **M5** is the live acceptance (proved at >1 replica on
@@ -54,8 +54,8 @@ implementation milestones; **M5** is the live acceptance (proved at >1 replica o
 
 | ID | Status | Task | Req | Done when |
 |---|---|---|---|---|
-| T-S8-040 | ⬜ | Author the runbook set under `docs/ops/runbooks/` (server unavailable, ArgoCD drift, stuck operation, denied call, bad rollout/rollback) with an index. | FR-S8-040 | The runbooks exist with a `README.md` index. |
-| T-S8-041 | ⬜ | Make each runbook actionable — symptom, check, recovery with commands — and link them from the docs index. | FR-S8-041 | Each names symptom/check/recovery and is linked from `docs/README.md`. |
+| T-S8-040 | ✅ | Author the runbook set under `docs/ops/runbooks/` (server unavailable, ArgoCD drift, stuck operation, denied call, bad rollout/rollback) with an index. | FR-S8-040 | The runbooks exist with a `README.md` index. |
+| T-S8-041 | ✅ | Make each runbook actionable — symptom, check, recovery with commands — and link them from the docs index. | FR-S8-041 | Each names symptom/check/recovery and is linked from `docs/README.md`. |
 
 ## M5 — Acceptance
 

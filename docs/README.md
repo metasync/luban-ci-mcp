@@ -10,7 +10,7 @@ This product uses **Spec-Driven Development (SDD)** and a documentation taxonomy
 | `architecture/` | System-level design: runtime topology, operation lifecycle, backend boundary, multi-cluster. |
 | `concepts/` | Conceptual explanations: the governed surface, risk tiers, identity & tenancy, policy seam. |
 | `guides/` | Task-oriented operation guides for humans (e.g. "promote an app to prod"). |
-| `ops/runbooks/` | Day-2 operational runbooks (failures, recovery, incidents). |
+| `ops/runbooks/` | Day-2 operational runbooks (failures, recovery, incidents) — see the [runbook index](ops/runbooks/README.md). |
 | `reference/` | Lookup material: tool catalog reference, configuration keys, environment variables. |
 
 Folders are created as content is authored. This index is the source of truth for the intended structure.
