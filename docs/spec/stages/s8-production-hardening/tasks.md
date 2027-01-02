@@ -3,7 +3,7 @@
 - **Stage:** S8
 - **Spec:** [S8 spec](spec.md)
 - **Plan:** [S8 plan](plan.md)
-- **Status:** Proposed
+- **Status:** In progress
 
 Every task references the requirement(s) it satisfies. A task is done only when its "Done when" condition holds.
 
@@ -13,15 +13,15 @@ Status markers: ⬜ todo · 🚧 doing · ✅ done (see [Status tracking](../../
 
 | Milestone | Done | Total |
 |---|---|---|
-| M1 — Release gate | 0 | 3 |
+| M1 — Release gate | 3 | 3 |
 | M2 — Immutable deploys | 0 | 3 |
 | M3 — Shared / externalized state | 0 | 4 |
 | M4 — Day-2 runbooks | 0 | 2 |
 | M5 — Acceptance | 0 | 6 |
 | M6 — Documentation & release | 0 | 2 |
-| **Overall** | **0** | **20** |
+| **Overall** | **3** | **20** |
 
-The stage is **Proposed** — not yet approved to start. M1–M4 and M6 are
+The stage is **In progress**. M1–M4 and M6 are
 implementation milestones; **M5** is the live acceptance (proved at >1 replica on
 `orbstack` `snd`).
 
@@ -29,9 +29,9 @@ implementation milestones; **M5** is the live acceptance (proved at >1 replica o
 
 | ID | Status | Task | Req | Done when |
 |---|---|---|---|---|
-| T-S8-010 | ⬜ | Add `make check` composing `lint` + `test` + `gitops-diff`, exiting non-zero when any gate fails. | FR-S8-010/012 | `make check` fails on a broken lint/test/drift change. |
-| T-S8-011 | ⬜ | Document `make check` as the single release-gate entrypoint (README + a release/ops guide) — host-agnostic; the suite's CI is Argo-native. | FR-S8-011 | The gate is documented as the release path. |
-| T-S8-012 | ⬜ | Enforce the gate in-repo with a `pre-push` git hook (or a documented equivalent) that runs `make check`. | FR-S8-013 | A push is blocked when `make check` fails. |
+| T-S8-010 | ✅ | Add `make check` composing `lint` + `test` + `gitops-diff`, exiting non-zero when any gate fails. | FR-S8-010/012 | `make check` fails on a broken lint/test/drift change. |
+| T-S8-011 | ✅ | Document `make check` as the single release-gate entrypoint (README + a release/ops guide) — host-agnostic; the suite's CI is Argo-native. | FR-S8-011 | The gate is documented as the release path. |
+| T-S8-012 | ✅ | Enforce the gate in-repo with a `pre-push` git hook (or a documented equivalent) that runs `make check`. | FR-S8-013 | A push is blocked when `make check` fails. |
 
 ## M2 — Immutable deploys
 

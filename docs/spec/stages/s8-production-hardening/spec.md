@@ -2,7 +2,7 @@
 
 - **Version:** 0.1.0
 - **Stage:** S8
-- **Status:** Proposed
+- **Status:** In progress
 - **Constitution:** [../constitution.md](../../constitution.md)
 - **Product spec:** [../product-spec.md](../../product-spec.md)
 - **Predecessor:** [S7 spec](../s7-guided-flows/spec.md) — Verified

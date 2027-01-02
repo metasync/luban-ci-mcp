@@ -4,7 +4,7 @@
 include Makefile.env
 export
 
-.PHONY: help sync lint fmt test build login build-image push-image push-quay \
+.PHONY: help sync lint fmt test check hooks build login build-image push-image push-quay \
         gitops-init gitops-render gitops-diff render deploy undeploy verify argocd-apply serve
 
 help: ## Show this help message
@@ -29,6 +29,15 @@ build: ## Build the Python wheel/sdist
 
 serve: ## Run the server locally over Streamable HTTP
 	uv run luban-ci-mcp-server serve --transport streamable-http
+
+# --- Release gate (host-agnostic; the suite's CI is Argo-native) ---
+
+check: lint test gitops-diff ## Run the release gate (lint + tests + GitOps drift); exits non-zero if any gate fails
+	@echo "OK: release gate passed (lint + tests + drift)"
+
+hooks: ## Point git at the committed hooks (.githooks) so pre-push runs 'make check'
+	git config core.hooksPath .githooks
+	@echo "OK: core.hooksPath -> .githooks (pre-push runs 'make check')"
 
 # --- Container image ---
 

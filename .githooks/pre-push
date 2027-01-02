@@ -1,0 +1,10 @@
+#!/bin/sh
+# S8 release gate (FR-S8-013): block a push unless `make check` passes.
+#
+# The gate is host-agnostic (lint + tests + GitOps drift); the suite's CI is
+# Argo-native and runs no test gate, so enforcing it here keeps it from being
+# left to memory. Enable once per clone with: make hooks
+set -e
+
+echo "[pre-push] release gate: running 'make check' (lint + tests + GitOps drift)…"
+make check

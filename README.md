@@ -90,6 +90,30 @@ the registry credentials — are covered in the
 | `snd` | `snd-luban-ci-mcp` | `snd-luban-ci-mcp.apps.k8s.orb.local` | automated (prune + self-heal) |
 | `prd` | `prd-luban-ci-mcp` | `luban-ci-mcp.apps.metasync.cc` | manual |
 
+## Release gate
+
+One **host-agnostic** command validates a change before release:
+
+```sh
+make check        # lint (ruff) + tests (pytest) + GitOps drift (deployer diff)
+```
+
+`make check` composes the same targets a developer runs, so it cannot drift from
+local, and it **exits non-zero if any gate fails** — a lint error, a failing test,
+or a GitOps tree that drifts from [`deploy.yaml`](deploy.yaml) (a hand-edit
+without a re-render). It is the **single documented release entrypoint**: the
+suite's CI is **Argo-native** (webhook → Argo Events → Argo Workflows → kpack),
+not GitHub Actions / GitLab CI / Jenkins, and adding a gate step there is a
+separate `luban-ci` change.
+
+Enforce it in-repo so it is not left to memory:
+
+```sh
+make hooks        # git config core.hooksPath .githooks → pre-push runs 'make check'
+```
+
+See the [release guide](docs/guides/release.md).
+
 ## Relationship to neighbouring products
 
 | Product | Relationship |
